@@ -6,216 +6,529 @@ const SHEET_GIDS = {
     '2024': '893886517'
 };
 
-// ... (Exchange Rate etc.)
+const EXCHANGE_RATE = 32.5;
+const CACHE_TTL_MS = 15 * 60 * 1000; // sessionStorage 快取有效期：15 分鐘
+const CACHE_KEY_PREFIX = 'asset_stats_csv_v1_';
+const MONTHS = ['1月', '2月', '3月', '4月', '5月', '6月', '7月', '8月', '9月', '10月', '11月', '12月'];
+const US_KEYWORDS = ['波克夏', 'BRK', 'VTI', 'QQQ', 'SPY', 'VOO', 'NVDA', 'TSLA', 'AAPL', 'MSFT', 'GOOG', 'AMZN', 'META', 'AMD', 'NFLX'];
 
-const EXCHANGE_RATE = 32.5; // Fixed rate for calculation
+// 全域狀態
+const state = {
+    market: 'tw', // 'tw' | 'us'
+    year: '2026',
+    isAnimating: false,
+    requestId: 0
+};
+
+// 記憶體快取：{ [year]: { rows: Array, fetchedAt: number, source: 'network' | 'cache' } }
+const memoryCache = new Map();
+// 進行中的抓取 Promise，避免同一年度重複發起請求
+const inflightFetches = new Map();
 
 // 圖表實例
 let myChart = null;
+let divChart = null;
 
 // 初始化
 document.addEventListener('DOMContentLoaded', () => {
-    // 預設為 2026
+    initYearSelect();
+    initMarketFromURL();
+    bindEvents();
+    loadAllAndRender(false);
+});
+
+/**
+ * 依據 SHEET_GIDS 動態產生年份選單（由新到舊）
+ */
+function initYearSelect() {
     const yearSelect = document.getElementById('yearSelect');
-    fetchData(yearSelect.value);
+    if (!yearSelect) return;
 
-    // 年份切換事件
-    yearSelect.addEventListener('change', (e) => {
-        fetchData(e.target.value);
+    const years = getSortedYears();
+    yearSelect.innerHTML = '';
+    years.forEach((year) => {
+        const option = document.createElement('option');
+        option.value = year;
+        option.textContent = `${year} 年度`;
+        yearSelect.appendChild(option);
     });
 
-    document.getElementById('refreshBtn').addEventListener('click', () => {
-        // 簡單的旋轉動畫作為反饋
-        const icon = document.querySelector('.refresh-btn i');
-        icon.style.transition = 'transform 0.5s ease';
-        icon.style.transform = 'rotate(360deg)';
-        setTimeout(() => icon.style.transform = 'none', 500);
+    if (years.length > 0) {
+        state.year = years[0];
+        yearSelect.value = state.year;
+    }
+}
 
-        fetchData(yearSelect.value);
-    });
+/**
+ * 支援透過 ?market=us 網址參數直接開啟美股模式
+ */
+function initMarketFromURL() {
+    const params = new URLSearchParams(window.location.search);
+    const marketParam = params.get('market');
+    if (marketParam === 'us' || marketParam === 'tw') {
+        state.market = marketParam;
+    }
+    syncMarketUI();
+}
 
-    // Settings / Force Update
+function getSortedYears() {
+    return Object.keys(SHEET_GIDS).sort((a, b) => Number(b) - Number(a));
+}
+
+function bindEvents() {
+    const yearSelect = document.getElementById('yearSelect');
+    const marketSwitch = document.getElementById('marketSwitch');
+    const refreshBtn = document.getElementById('refreshBtn');
     const settingsBtn = document.getElementById('settingsBtn');
+
+    if (yearSelect) {
+        yearSelect.addEventListener('change', (e) => {
+            state.year = e.target.value;
+            renderCurrentView(false);
+        });
+    }
+
+    if (marketSwitch) {
+        marketSwitch.addEventListener('click', (e) => {
+            const btn = e.target.closest('.market-btn');
+            if (!btn) return;
+            const nextMarket = btn.dataset.market;
+            if (!nextMarket || nextMarket === state.market) return;
+
+            state.market = nextMarket;
+            syncMarketUI();
+            // 同步網址參數但不重新整理頁面
+            const url = new URL(window.location.href);
+            url.searchParams.set('market', state.market);
+            window.history.replaceState({}, '', url);
+
+            // 使用快取瞬間重繪當前年度與歷年已實現報酬
+            renderCurrentView(false);
+            renderAnnualRealizedSummary();
+        });
+    }
+
+    if (refreshBtn) {
+        refreshBtn.addEventListener('click', () => {
+            refreshBtn.classList.remove('spinning');
+            void refreshBtn.offsetWidth; // 觸發重繪以重播動畫
+            refreshBtn.classList.add('spinning');
+            loadAllAndRender(true);
+        });
+    }
+
     if (settingsBtn) {
         settingsBtn.addEventListener('click', () => {
-            // 直接執行不彈窗
             forceUpdateApp();
         });
     }
 
-    async function forceUpdateApp() {
-        const statusEl = document.getElementById('totalAssetValue');
-        if (statusEl) statusEl.textContent = '版本更新中...';
+    initSwipeNavigation();
+}
 
-        try {
-            // 1. Unregister Service Workers
-            if ('serviceWorker' in navigator) {
-                const registrations = await navigator.serviceWorker.getRegistrations();
-                for (const registration of registrations) {
-                    await registration.unregister();
-                }
-            }
+/**
+ * 同步台股 / 美股模式的 Header 與標題樣式
+ */
+function syncMarketUI() {
+    const isUS = state.market === 'us';
+    document.body.classList.toggle('us-dashboard', isUS);
 
-            // 2. Clear All Caches
-            if ('caches' in window) {
-                const cacheNames = await caches.keys();
-                await Promise.all(
-                    cacheNames.map(name => caches.delete(name))
-                );
-            }
+    const pageTitle = document.getElementById('pageTitle');
+    const summaryTitle = document.getElementById('summaryTitle');
+    const assetChartTitle = document.getElementById('assetChartTitle');
+    const summaryIcon = document.getElementById('summaryIcon');
 
-            // 3. Reload Page
-            window.location.reload(true);
-        } catch (error) {
-            console.error('Force update failed:', error);
-            // Fail silently or just log
-            if (statusEl) statusEl.textContent = '更新失敗';
-        }
+    if (pageTitle) pageTitle.textContent = isUS ? '美股資產統計' : '台股資產統計';
+    if (summaryTitle) summaryTitle.textContent = isUS ? '美股總現值 (USD)' : '台股總現值 (TWD)';
+    if (assetChartTitle) assetChartTitle.textContent = isUS ? '資產趨勢 (USD)' : '資產趨勢 (TWD)';
+    if (summaryIcon) {
+        summaryIcon.innerHTML = isUS
+            ? '<i class="ri-money-dollar-circle-line"></i>'
+            : '<i class="ri-wallet-3-line"></i>';
     }
 
-    // --- Swipe Support (Touch & Mouse) ---
-    let startX = 0;
-    let endX = 0;
-    const minSwipeDistance = 50;
-
-    // Touch Events
-    document.addEventListener('touchstart', e => {
-        startX = e.changedTouches[0].screenX;
-    }, { passive: true });
-
-    document.addEventListener('touchend', e => {
-        endX = e.changedTouches[0].screenX;
-        handleSwipe();
-    }, { passive: true });
-
-    // Mouse Events for Desktop Testing
-    document.addEventListener('mousedown', e => {
-        startX = e.screenX;
-    });
-
-    document.addEventListener('mouseup', e => {
-        endX = e.screenX;
-        handleSwipe();
-    });
-
-    function handleSwipe() {
-        const swipeDistance = endX - startX;
-
-        if (Math.abs(swipeDistance) < minSwipeDistance) return;
-
-        if (swipeDistance < 0) {
-            // Swipe Left (<--) -> Newer Year
-            changeYear('newer');
-        } else {
-            // Swipe Right (-->) -> Older Year
-            changeYear('older');
-        }
-    }
-
-    function changeYear(direction) {
-        const currentIndex = yearSelect.selectedIndex;
-        let newIndex = currentIndex;
-
-        if (direction === 'newer') {
-            // Newer years are at lower indices (e.g. Index 0 is 2026, Index 1 is 2025)
-            if (currentIndex > 0) newIndex--;
-        } else {
-            // Older years are at higher indices
-            if (currentIndex < yearSelect.options.length - 1) newIndex++;
-        }
-
-        if (newIndex !== currentIndex) {
-            const dashboard = document.querySelector('.dashboard');
-
-            // 1. Determine Animation Classes
-            // Swipe Left -> Move Current Left (Exit), New comes from Right -> Newer Year
-            // Swipe Right -> Move Current Right (Exit), New comes from Left -> Older Year
-
-            // direction 'newer' (triggered by Swipe Left) -> Slide Out Left
-            // direction 'older' (triggered by Swipe Right) -> Slide Out Right
-            const exitClass = direction === 'newer' ? 'anim-slide-out-left' : 'anim-slide-out-right';
-            const enterClass = direction === 'newer' ? 'anim-slide-in-right' : 'anim-slide-in-left';
-
-            // 2. Play Exit Animation
-            dashboard.classList.add(exitClass);
-
-            // 3. Wait for Exit to finish
-            setTimeout(() => {
-                // Change Data
-                yearSelect.selectedIndex = newIndex;
-                yearSelect.dispatchEvent(new Event('change'));
-
-                // Reset Class and Add Enter Animation
-                dashboard.classList.remove(exitClass);
-                dashboard.classList.add(enterClass);
-
-                // 4. Clean up Enter Class after animation
-                setTimeout(() => {
-                    dashboard.classList.remove(enterClass);
-                }, 300); // 300ms matches CSS duration
-
-            }, 300);
-        }
-    }
-});
-
-function fetchData(year) {
-    const statusEl = document.getElementById('totalAssetValue');
-    statusEl.innerHTML = '<span style="font-size:1rem; opacity:0.7;">更新中...</span>';
-
-    const gid = SHEET_GIDS[year];
-    // 加入時間戳記以防止快取，並透過 &gid= 指定年份
-    // 注意：Publish to Web 的連結通常支援 &gid 參數
-    const url = `${BASE_URL}&gid=${gid}&t=${Date.now()}`;
-    console.log(`Fetching year ${year} with GID ${gid}`);
-
-    Papa.parse(url, {
-        download: true,
-        complete: function (results) {
-            processData(results.data);
-        },
-        error: function (err) {
-            console.error('Error fetching CSV:', err);
-            statusEl.textContent = '讀取失敗';
-        }
+    document.querySelectorAll('.market-btn').forEach((btn) => {
+        const isActive = btn.dataset.market === state.market;
+        btn.classList.toggle('active', isActive);
+        btn.setAttribute('aria-selected', String(isActive));
     });
 }
 
-function processData(rows) {
-    // Determine Mode
-    const isUSPage = document.body.classList.contains('us-dashboard');
-    const currencyFormatter = isUSPage ? formatUSD : formatCurrency;
+/**
+ * 觸控左右滑動切換年度（排除圖表、表格與表單元件，避免誤觸）
+ */
+function initSwipeNavigation() {
+    let startX = 0;
+    let startY = 0;
+    let shouldIgnore = false;
+    const minSwipeDistance = 60;
 
-    // 除錯：記錄前幾列以確認結構
-    console.log('CSV Rows:', rows.slice(0, 5));
+    document.addEventListener('touchstart', (e) => {
+        if (e.touches.length !== 1) {
+            shouldIgnore = true;
+            return;
+        }
+        const target = e.target;
+        shouldIgnore = Boolean(target.closest('canvas, select, button, .table-container'));
+        startX = e.changedTouches[0].screenX;
+        startY = e.changedTouches[0].screenY;
+    }, { passive: true });
 
-    // 清除舊資料以避免殘留
-    clearUI();
+    document.addEventListener('touchend', (e) => {
+        if (shouldIgnore || state.isAnimating) return;
+        const endX = e.changedTouches[0].screenX;
+        const endY = e.changedTouches[0].screenY;
+        const diffX = endX - startX;
+        const diffY = endY - startY;
 
-    // 1. 尋找標題列索引 (月份名稱)
+        // 僅在明顯為水平滑動時才切換年度
+        if (Math.abs(diffX) < minSwipeDistance || Math.abs(diffX) < Math.abs(diffY) * 1.4) {
+            return;
+        }
+
+        if (diffX < 0) {
+            changeYearByDirection('newer');
+        } else {
+            changeYearByDirection('older');
+        }
+    }, { passive: true });
+}
+
+function changeYearByDirection(direction) {
+    const yearSelect = document.getElementById('yearSelect');
+    const dashboard = document.getElementById('dashboardMain');
+    if (!yearSelect || !dashboard || state.isAnimating) return;
+
+    const currentIndex = yearSelect.selectedIndex;
+    let newIndex = currentIndex;
+
+    if (direction === 'newer' && currentIndex > 0) {
+        newIndex--;
+    } else if (direction === 'older' && currentIndex < yearSelect.options.length - 1) {
+        newIndex++;
+    }
+
+    if (newIndex === currentIndex) return;
+
+    state.isAnimating = true;
+    const exitClass = direction === 'newer' ? 'anim-slide-out-left' : 'anim-slide-out-right';
+    const enterClass = direction === 'newer' ? 'anim-slide-in-right' : 'anim-slide-in-left';
+
+    dashboard.classList.add(exitClass);
+    setTimeout(() => {
+        yearSelect.selectedIndex = newIndex;
+        state.year = yearSelect.value;
+        renderCurrentView(false);
+
+        dashboard.classList.remove(exitClass);
+        dashboard.classList.add(enterClass);
+
+        setTimeout(() => {
+            dashboard.classList.remove(enterClass);
+            state.isAnimating = false;
+        }, 220);
+    }, 200);
+}
+
+/**
+ * 清除所有快取並強制更新 PWA
+ */
+async function forceUpdateApp() {
+    const statusEl = document.getElementById('totalAssetValue');
+    if (statusEl) statusEl.textContent = '版本更新中...';
+
+    try {
+        clearAllDataCache();
+        if ('serviceWorker' in navigator) {
+            const registrations = await navigator.serviceWorker.getRegistrations();
+            for (const registration of registrations) {
+                await registration.unregister();
+            }
+        }
+        if ('caches' in window) {
+            const cacheNames = await caches.keys();
+            await Promise.all(cacheNames.map((name) => caches.delete(name)));
+        }
+        window.location.reload();
+    } catch (error) {
+        console.error('Force update failed:', error);
+        if (statusEl) statusEl.textContent = '更新失敗';
+    }
+}
+
+function clearAllDataCache() {
+    memoryCache.clear();
+    try {
+        Object.keys(sessionStorage).forEach((key) => {
+            if (key.startsWith(CACHE_KEY_PREFIX)) {
+                sessionStorage.removeItem(key);
+            }
+        });
+    } catch (err) {
+        console.warn('清理 sessionStorage 失敗:', err);
+    }
+}
+
+/**
+ * 讀取或抓取指定年度 CSV 資料（Memory -> sessionStorage -> Network）
+ */
+async function getYearRows(year, forceRefresh = false) {
+    if (!SHEET_GIDS[year]) {
+        throw new Error(`找不到 ${year} 年度的 GID 設定`);
+    }
+
+    if (!forceRefresh) {
+        // 1. 檢查記憶體快取
+        const memEntry = memoryCache.get(year);
+        if (memEntry && Date.now() - memEntry.fetchedAt < CACHE_TTL_MS) {
+            return { rows: memEntry.rows, source: 'cache', fetchedAt: memEntry.fetchedAt };
+        }
+
+        // 2. 檢查 sessionStorage 快取
+        try {
+            const raw = sessionStorage.getItem(CACHE_KEY_PREFIX + year);
+            if (raw) {
+                const parsed = JSON.parse(raw);
+                if (parsed && Array.isArray(parsed.rows) && Date.now() - parsed.fetchedAt < CACHE_TTL_MS) {
+                    memoryCache.set(year, { rows: parsed.rows, fetchedAt: parsed.fetchedAt });
+                    return { rows: parsed.rows, source: 'cache', fetchedAt: parsed.fetchedAt };
+                }
+            }
+        } catch (err) {
+            console.warn('讀取 sessionStorage 失敗:', err);
+        }
+    }
+
+    // 3. 合併同一年度的並發請求
+    if (!forceRefresh && inflightFetches.has(year)) {
+        return inflightFetches.get(year);
+    }
+
+    const gid = SHEET_GIDS[year];
+    const url = `${BASE_URL}&gid=${gid}&t=${Date.now()}`;
+
+    const fetchPromise = new Promise((resolve, reject) => {
+        Papa.parse(url, {
+            download: true,
+            complete: (results) => {
+                const now = Date.now();
+                const rows = results.data || [];
+                memoryCache.set(year, { rows, fetchedAt: now });
+                try {
+                    sessionStorage.setItem(
+                        CACHE_KEY_PREFIX + year,
+                        JSON.stringify({ rows, fetchedAt: now })
+                    );
+                } catch (err) {
+                    console.warn('寫入 sessionStorage 失敗（可能超出容量）:', err);
+                }
+                resolve({ rows, source: 'network', fetchedAt: now });
+            },
+            error: (err) => reject(err)
+        });
+    }).finally(() => {
+        inflightFetches.delete(year);
+    });
+
+    inflightFetches.set(year, fetchPromise);
+    return fetchPromise;
+}
+
+/**
+ * 載入當前年度並背景預載所有年度，以計算各年度目前已實現報酬
+ */
+async function loadAllAndRender(forceRefresh = false) {
+    if (forceRefresh) {
+        clearAllDataCache();
+    }
+
+    // 優先載入並渲染目前選擇的年度
+    await renderCurrentView(forceRefresh);
+
+    // 平行預載其餘年度以更新「各年度目前已實現報酬」
+    const years = getSortedYears();
+    renderAnnualRealizedSummary();
+
+    await Promise.allSettled(
+        years.map((year) => getYearRows(year, forceRefresh))
+    );
+
+    renderAnnualRealizedSummary();
+}
+
+/**
+ * 渲染當前選擇年度與市場的儀表板
+ */
+async function renderCurrentView(forceRefresh = false) {
+    const reqId = ++state.requestId;
+    const statusEl = document.getElementById('totalAssetValue');
+    const cacheStatusEl = document.getElementById('cacheStatus');
+
+    const hasCached = !forceRefresh && memoryCache.has(state.year);
+    if (!hasCached && statusEl) {
+        statusEl.innerHTML = '<span style="font-size:1rem; opacity:0.7;">更新中...</span>';
+    }
+
+    try {
+        const { rows, source, fetchedAt } = await getYearRows(state.year, forceRefresh);
+        // 若期間使用者已切換到其他年度/市場，捨棄過期回應
+        if (reqId !== state.requestId) return;
+
+        const isUS = state.market === 'us';
+        const parsed = parseSheetForMarket(rows, isUS);
+        renderDashboard(parsed, isUS);
+        renderAnnualRealizedSummary();
+
+        if (cacheStatusEl) {
+            const timeStr = new Date(fetchedAt).toLocaleTimeString('zh-TW', {
+                hour: '2-digit',
+                minute: '2-digit'
+            });
+            cacheStatusEl.textContent = source === 'cache' ? `快取資料 (${timeStr})` : `已同步 (${timeStr})`;
+        }
+    } catch (err) {
+        if (reqId !== state.requestId) return;
+        console.error('Error fetching CSV:', err);
+        clearUI();
+        if (statusEl) statusEl.textContent = '讀取失敗';
+        if (cacheStatusEl) cacheStatusEl.textContent = '請檢查網路連線';
+    }
+}
+
+/**
+ * 渲染「各年度目前已實現報酬」卡片網格與累計總和
+ */
+function renderAnnualRealizedSummary() {
+    const gridEl = document.getElementById('annualRealizedGrid');
+    const totalBadge = document.getElementById('allYearsRealizedTotal');
+    if (!gridEl || !totalBadge) return;
+
+    const isUS = state.market === 'us';
+    const formatter = isUS ? formatUSD : formatCurrency;
+    const years = getSortedYears();
+
+    let allYearsSum = 0;
+    let loadedCount = 0;
+
+    gridEl.innerHTML = '';
+
+    years.forEach((year) => {
+        const itemBtn = document.createElement('button');
+        itemBtn.type = 'button';
+        itemBtn.className = `annual-item${year === state.year ? ' active' : ''}`;
+
+        const topRow = document.createElement('div');
+        topRow.className = 'annual-item-top';
+
+        const yearTag = document.createElement('span');
+        yearTag.className = 'annual-year-tag';
+        yearTag.textContent = `${year} 年度`;
+
+        const statusTag = document.createElement('span');
+        statusTag.textContent = year === state.year ? '檢視中' : '切換';
+
+        topRow.appendChild(yearTag);
+        topRow.appendChild(statusTag);
+
+        const valEl = document.createElement('div');
+        const detailEl = document.createElement('div');
+        detailEl.className = 'annual-breakdown';
+
+        const memEntry = memoryCache.get(year);
+        if (memEntry) {
+            const summary = parseSheetForMarket(memEntry.rows, isUS);
+            const net = summary.netProfit;
+            allYearsSum += net;
+            loadedCount++;
+
+            valEl.className = `annual-net-value ${net > 0 ? 'gain' : net < 0 ? 'loss' : 'neutral'}`;
+            valEl.textContent = formatter(net);
+            detailEl.textContent = `已實現 ${formatter(summary.realized)} · 息 ${formatter(summary.dividends)}`;
+        } else {
+            valEl.className = 'annual-net-value neutral';
+            valEl.textContent = '載入中...';
+            detailEl.textContent = '讀取年度資料中';
+        }
+
+        itemBtn.appendChild(topRow);
+        itemBtn.appendChild(valEl);
+        itemBtn.appendChild(detailEl);
+
+        itemBtn.addEventListener('click', () => {
+            if (state.year === year) return;
+            state.year = year;
+            const yearSelect = document.getElementById('yearSelect');
+            if (yearSelect) yearSelect.value = year;
+            renderCurrentView(false);
+        });
+
+        gridEl.appendChild(itemBtn);
+    });
+
+    if (loadedCount > 0) {
+        totalBadge.textContent = `累計 ${formatter(allYearsSum)}`;
+        totalBadge.className = `total-badge ${allYearsSum > 0 ? 'gain' : allYearsSum < 0 ? 'loss' : ''}`;
+    } else {
+        totalBadge.textContent = '累計 --';
+        totalBadge.className = 'total-badge';
+    }
+}
+
+/**
+ * 判斷股票名稱是否屬於美股
+ */
+function isUSStockName(stockName) {
+    if (!stockName) return false;
+    if (US_KEYWORDS.some((kw) => stockName.toUpperCase().includes(kw))) {
+        return true;
+    }
+    const hasChinese = /[\u4e00-\u9fa5]/.test(stockName);
+    return !hasChinese && /[A-Za-z]/.test(stockName);
+}
+
+/**
+ * 將原始 CSV rows 解析為指定市場的結構化數據
+ */
+function parseSheetForMarket(rows, isUSPage) {
+    const emptyResult = {
+        hasData: false,
+        lastValidValue: 0,
+        trendPct: null,
+        labels: [],
+        dataPoints: [],
+        unrealized: 0,
+        realized: 0,
+        dividends: 0,
+        fees: 0,
+        totalProfit: 0,
+        totalCost: 0,
+        netProfit: 0,
+        dividendLabels: MONTHS,
+        stockDividends: {},
+        stocks: []
+    };
+
+    if (!rows || rows.length === 0) return emptyResult;
+
+    // 1. 尋找月份標題列
     let headerRowIndex = -1;
-    for (let i = 0; i < 20; i++) { // 搜尋前 20 列
+    for (let i = 0; i < Math.min(20, rows.length); i++) {
         if (rows[i] && rows[i].includes('1月')) {
             headerRowIndex = i;
             break;
         }
     }
+    if (headerRowIndex === -1) return emptyResult;
 
-    if (headerRowIndex === -1) {
-        console.error('Could not find header row');
-        return;
-    }
-
-    // 2. 識別月份欄位 (1月-12月的索引)
     const headerRow = rows[headerRowIndex];
-    let monthIndices = [];
-    ['1月', '2月', '3月', '4月', '5月', '6月', '7月', '8月', '9月', '10月', '11月', '12月'].forEach(month => {
+    const monthIndices = [];
+    MONTHS.forEach((month) => {
         const idx = headerRow.indexOf(month);
         if (idx !== -1) monthIndices.push(idx);
     });
 
-    // 3. 尋找相關數據列
-    const assetRows = rows.filter(r => {
+    // 2. 尋找「總現值」列
+    const assetRows = rows.filter((r) => {
         if (!r) return false;
         for (let i = 0; i < 5; i++) {
             const cell = r[i] ? r[i].toString().trim() : '';
@@ -224,86 +537,48 @@ function processData(rows) {
         return false;
     });
 
-    if (assetRows.length === 0) {
-        console.error('Could not find any asset rows');
-        document.getElementById('totalAssetValue').textContent = '數據無法識別';
-        return;
-    }
-
-    // 4. 聚合總資產數據
-    // aggregatedPoints 將根據 mode 不同而存儲 TWD 或 USD
-    let aggregatedPoints = new Array(monthIndices.length).fill(0);
-
-    // 用於主頁的分開追蹤
-    let twPoints = new Array(monthIndices.length).fill(0);
-    let usPoints = new Array(monthIndices.length).fill(0); // In Original Currency (USD)
-
+    const aggregatedPoints = new Array(monthIndices.length).fill(0);
     let hasData = false;
 
-    assetRows.forEach(row => {
-        let isTW = false;
-        let isUS = false;
-
+    assetRows.forEach((row) => {
         const rowStr = row.join('');
-        if (rowStr.includes('台股')) isTW = true;
-        if (rowStr.includes('美股')) isUS = true;
+        let isTW = rowStr.includes('台股');
+        const isUS = rowStr.includes('美股');
+        if (!isTW && !isUS) isTW = true;
 
-        if (!isTW && !isUS) isTW = true; // Fallback
-
-        // For US Page: Skip TW rows
         if (isUSPage && isTW) return;
-
-        // For Main Page: Skip US rows (User request: Exclude US data)
         if (!isUSPage && isUS) return;
 
-        // Extract Data
         let rowHasMonthData = false;
-
-        // Helper to process value
-        const processValue = (val, monthIndex) => {
+        const addVal = (val, monthIdx) => {
             if (val > 0) {
-                if (isUSPage) {
-                    // US Page: Only US rows here. Assuming CSV data for US is in USD.
-                    aggregatedPoints[monthIndex] += val;
-                } else {
-                    // Main Page: Aggregate to total in TWD
-                    // Since we return early for isUS, we only have TW here.
-                    twPoints[monthIndex] += val;
-                    aggregatedPoints[monthIndex] += val;
-                }
+                aggregatedPoints[monthIdx] += val;
                 rowHasMonthData = true;
                 hasData = true;
             }
         };
 
-        monthIndices.forEach((colIdx, monthIndex) => {
-            const val = parseCurrency(row[colIdx]);
-            processValue(val, monthIndex);
+        monthIndices.forEach((colIdx, monthIdx) => {
+            addVal(parseCurrency(row[colIdx]), monthIdx);
         });
 
-        // Fallback for single value rows (e.g. 2026)
+        // 單一數值列 fallback
         if (!rowHasMonthData) {
-            for (let k = 4; k < row.length; k++) {
+            for (let k = 4; k < row.length && k <= 20; k++) {
                 const val = parseCurrency(row[k]);
                 if (val > 0) {
-                    const targetIndex = aggregatedPoints.length > 0 ? aggregatedPoints.length - 1 : 0;
-                    processValue(val, targetIndex);
+                    const targetIdx = aggregatedPoints.length > 0 ? aggregatedPoints.length - 1 : 0;
+                    addVal(val, targetIdx);
                     break;
                 }
-                if (k > 20) break;
             }
         }
     });
 
-    let dataPoints = aggregatedPoints.filter(p => p > 0);
-    let lastValidValue = dataPoints.length > 0 ? dataPoints[dataPoints.length - 1] : 0;
+    const dataPoints = aggregatedPoints.filter((p) => p > 0);
+    const lastValidValue = dataPoints.length > 0 ? dataPoints[dataPoints.length - 1] : 0;
 
-    let twData = twPoints.filter(p => p > 0);
-    let usData = usPoints.filter(p => p > 0);
-    let lastTW = twData.length > 0 ? twData[twData.length - 1] : 0;
-    let lastUS = usData.length > 0 ? usData[usData.length - 1] : 0;
-
-    // 找出最新有數據更新的股票月份索引
+    // 找出最新有數據的月份索引
     let lastDataIndex = -1;
     for (let i = aggregatedPoints.length - 1; i >= 0; i--) {
         if (aggregatedPoints[i] > 0) {
@@ -312,17 +587,10 @@ function processData(rows) {
         }
     }
 
-    // 防護：若沒能從總現值計算出最新月份，掃描月份欄位找到最新有數據的月份
     if (lastDataIndex === -1) {
         for (let j = monthIndices.length - 1; j >= 0; j--) {
             const colIdx = monthIndices[j];
-            let monthHasVal = false;
-            for (let r = 0; r < rows.length; r++) {
-                if (parseCurrency(rows[r][colIdx]) > 0) {
-                    monthHasVal = true;
-                    break;
-                }
-            }
+            const monthHasVal = rows.some((r) => r && parseCurrency(r[colIdx]) > 0);
             if (monthHasVal) {
                 lastDataIndex = j;
                 break;
@@ -330,99 +598,37 @@ function processData(rows) {
         }
     }
 
-    // 5. 更新 UI
-    if (!hasData) {
-        document.getElementById('totalAssetValue').textContent = isUSPage ? '$0.00' : '$0';
-        if (!isUSPage) {
-            const twEl = document.getElementById('twAssetValue');
-            if (twEl) twEl.textContent = '$0';
-        }
-    } else {
-        document.getElementById('totalAssetValue').textContent = currencyFormatter(lastValidValue);
-
-        if (!isUSPage) {
-            const twEl = document.getElementById('twAssetValue');
-            if (twEl) twEl.textContent = formatCurrency(lastTW);
-        }
-    }
-
-    // Chart Labels
     const labels = [];
     aggregatedPoints.forEach((val, i) => {
-        if (val > 0) {
-            labels.push(`${i + 1}月`);
-        }
+        if (val > 0) labels.push(`${i + 1}月`);
     });
 
-    // Trend
+    let trendPct = null;
     if (dataPoints.length >= 2) {
         const current = dataPoints[dataPoints.length - 1];
         const prev = dataPoints[dataPoints.length - 2];
-        const percentChange = ((current - prev) / prev) * 100;
-
-        const trendEl = document.getElementById('assetTrend');
-        const trendValEl = document.getElementById('trendValue');
-
-        trendValEl.textContent = `${Math.abs(percentChange).toFixed(1)}%`;
-        if (percentChange >= 0) {
-            trendEl.className = 'trend positive';
-            trendEl.innerHTML = '<i class="ri-arrow-up-line"></i> ' + trendValEl.textContent;
-        } else {
-            trendEl.className = 'trend negative';
-            trendEl.innerHTML = '<i class="ri-arrow-down-line"></i> ' + trendValEl.textContent;
+        if (prev > 0) {
+            trendPct = ((current - prev) / prev) * 100;
         }
     }
 
-    // --- Metrics (Unrealized, Realized, etc.) ---
-    const findRow = (keyword) => rows.find(r => {
-        if (!r) return false;
-        for (let i = 0; i < 5; i++) {
-            if (r[i] && r[i].toString().trim().includes(keyword)) return true;
-        }
-        return false;
-    });
-
-    const findTotalColIndex = () => {
-        const header = rows[headerRowIndex];
-        let idx = header.indexOf('年度總計');
-        if (idx !== -1) return idx;
-        for (let i = 0; i < 5; i++) {
+    // 3. 尋找年度總計欄位索引
+    let totalColIdx = headerRow.indexOf('年度總計');
+    if (totalColIdx === -1) {
+        for (let i = 0; i < Math.min(5, rows.length); i++) {
             if (rows[i]) {
                 const found = rows[i].indexOf('年度總計');
-                if (found !== -1) return found;
+                if (found !== -1) {
+                    totalColIdx = found;
+                    break;
+                }
             }
         }
-        return 14;
-    };
-    const totalColIdx = findTotalColIndex();
+    }
+    if (totalColIdx === -1) totalColIdx = 14;
 
-    // Note: Metrics in CSV like "未實現損益總計" might be pre-calculated/summed?
-    // If we are on US page, we only want US metrics.
-    // The CSV structure seems to have separate sections or just one summary row?
-    // Assuming the summary rows at bottom are aggregated totals. 
-    // If so, extracting specific TW/US parts from them might be hard without row context.
-    // However, usually "總現值" is separated by TW/US. "未實現" might also be?
-    // Let's assume for now we scan for US-specific label if isUSPage.
-
-    // Better strategy for metrics:
-    // If isUSPage, looks for rows that are likely US.
-    // However, looking at the code I replaced, it was just grabbing the first '未實現損益總計'.
-    // If the CSV has separate rows for TW and US P/L, we should filter.
-    // If it only has one total row, then US page will show the mixed total (wrong).
-    // Let's check `findRow`. It returns the *first* match.
-
-    // For now, I will implement a simplifed version: 
-    // On Main Page -> Show formatted TWD (assuming rows are valid totals)
-    // On US Page -> Since we might not easily separate them without more CSV info, 
-    // we might need to hide them or accept they might be mixed if the CSV is mixed.
-    // BUT, the `assetRows` logic separated them.
-    // Let's try to filter metric rows by '美股' if on US page.
-
-    const getMetric = (keyword, isExpense = false, forcePositive = false) => {
-        let targetRow = null;
-
-        // Find all rows matching keyword
-        const candidates = rows.filter(r => {
+    const getMetric = (keyword) => {
+        const candidates = rows.filter((r) => {
             if (!r) return false;
             for (let i = 0; i < 5; i++) {
                 if (r[i] && r[i].toString().trim().includes(keyword)) return true;
@@ -430,240 +636,103 @@ function processData(rows) {
             return false;
         });
 
-        if (candidates.length === 0) {
-            console.warn(`Metric Not Found: ${keyword}`);
-        } else {
-            console.log(`Metric Candidates for "${keyword}":`, candidates.map(c => c.slice(0, 3)));
+        const targetRow = isUSPage
+            ? candidates.find((r) => r.join('').includes('美股'))
+            : candidates[0];
+
+        if (!targetRow) return 0;
+
+        let val = parseCurrency(targetRow[totalColIdx]);
+        if (val === 0 && lastDataIndex !== -1 && monthIndices[lastDataIndex] !== undefined) {
+            val = parseCurrency(targetRow[monthIndices[lastDataIndex]]);
+        }
+        if (val === 0) {
+            for (let k = 4; k < targetRow.length && k <= 20; k++) {
+                const v = parseCurrency(targetRow[k]);
+                if (v !== 0) {
+                    val = v;
+                    break;
+                }
+            }
+        }
+        return val;
+    };
+
+    const unrealized = getMetric('未實現損益總計');
+    const realized = getMetric('已實現損益總計');
+    const dividends = getMetric('股息總計');
+    const fees = getMetric('交易成本總計');
+    const totalProfit = realized + dividends;
+    const netProfit = realized + dividends - fees;
+
+    // 4. 總投入成本
+    let totalCost = 0;
+    const costRows = rows.filter((r) => {
+        if (!r) return false;
+        for (let i = 0; i < 5; i++) {
+            const cell = r[i] ? r[i].toString().trim() : '';
+            if (cell.includes('總付出成本')) return true;
+        }
+        return false;
+    });
+
+    costRows.forEach((row) => {
+        const rowStr = row.join('');
+        let isTW = rowStr.includes('台股');
+        const isUS = rowStr.includes('美股');
+        if (!isTW && !isUS) isTW = true;
+
+        if (isUSPage && isTW) return;
+        if (!isUSPage && isUS) return;
+
+        let rowCost = parseCurrency(row[totalColIdx]);
+        if (rowCost <= 0 && lastDataIndex !== -1 && monthIndices[lastDataIndex] !== undefined) {
+            rowCost = parseCurrency(row[monthIndices[lastDataIndex]]);
+        }
+        if (rowCost === 0) {
+            for (let k = 4; k < row.length && k <= 20; k++) {
+                const v = parseCurrency(row[k]);
+                if (v > 0) {
+                    rowCost = v;
+                    break;
+                }
+            }
         }
 
         if (isUSPage) {
-            targetRow = candidates.find(r => r.join('').includes('美股'));
+            totalCost += rowCost;
         } else {
-            // Main page: prefer '總計' or if not found, sum them? 
-            // Or just use the one that doesn't say '美股' explicitly if there are multiple?
-            // Actually, usually there is a '台股XX' and '美股XX' and maybe a '總計'?
-            // Start with the first one found for now to keep it safe, OR sum if multiple found.
-            // Given I don't see the full CSV, I'll stick to 'first match' but try to avoid specific US/TW ones if a 'Total' exists?
-            // Reverting to simple logic: Just find the first one.
-            targetRow = candidates[0];
+            totalCost += isUS ? rowCost * EXCHANGE_RATE : rowCost;
         }
+    });
 
-        if (targetRow) {
-            // Extract value
-            // Try '年度總計' col first
-            let val = parseCurrency(targetRow[totalColIdx]);
-
-            // If 0, try month columns (e.g. for Unrealized)
-            if (val === 0) {
-                // Try last valid month
-                let lastDataIndex = -1;
-                for (let i = aggregatedPoints.length - 1; i >= 0; i--) {
-                    if (aggregatedPoints[i] > 0) { lastDataIndex = i; break; }
-                }
-                if (lastDataIndex !== -1) {
-                    val = parseCurrency(targetRow[monthIndices[lastDataIndex]]);
-                }
-            }
-
-            // If still 0, fallback scan
-            if (val === 0) {
-                for (let k = 4; k < targetRow.length; k++) {
-                    const v = parseCurrency(targetRow[k]);
-                    if (v !== 0) { val = v; break; }
-                    if (k > 20) break;
-                }
-            }
-
-            // Conversion for Main Page if the row was actually US? 
-            // This is risky. Let's assume the CSV values are in native currency if separated.
-            // If we picked a US row on Main Page, we should convert.
-            // But we probably picked the "Grand Total" row if it exists.
-
-            return val;
-        }
-        return 0;
-    };
-
-    // Update Metrics
-    let unrealized = getMetric('未實現損益總計');
-    let realized = getMetric('已實現損益總計');
-    let dividends = getMetric('股息總計');
-    let fees = getMetric('交易成本總計', true);
-
-    // If Main Page, we might need to convert?
-    // Let's assume for now these specific "Total" rows in CSV are already aggregated in TWD by the user in the sheet?
-    // If not, this part might be wrong. But since user asked to "Separate TW/US assets", 
-    // implies they might be mixed rows.
-    // For safety: On US Page, ensure we format as USD.
-
-    updateMetric('unrealizedValue', unrealized, false, false, currencyFormatter);
-    updateMetric('realizedValue', realized, false, false, currencyFormatter);
-    updateMetric('dividendValue', dividends, true, false, currencyFormatter);
-    updateMetric('feeValue', fees, false, true, currencyFormatter);
-    // 5. 已實現總損益 (Realized P/L + Dividends)
-    const totalProfit = realized + dividends;
-    updateMetric('totalProfitValue', totalProfit, true, false, currencyFormatter);
-
-    // --- New Metrics (Total Cost & Net Profit) ---
-    // 6. 總投入成本 (含息)
-    const totalCostRow = findRow('總付出成本(含息)');
-    let totalCost = 0;
-    if (totalCostRow) {
-        // Logic similar to assetRows: if Main Page (TW only), exclude US cost if mixed?
-        // Actually, "總付出成本" usually has "國泰券商(台股)" and "國泰美股券商(美股)" separate rows.
-        // 'findRow' finds the *first* one.
-        // We should use specific row selection like we did for assets if possible, or filter properties.
-
-        // Better strategy: Filter for relevant cost rows like we did for assetRows
-        const costRows = rows.filter(r => {
-            if (!r) return false;
-            for (let i = 0; i < 5; i++) {
-                const cell = r[i] ? r[i].toString().trim() : '';
-                if (cell.includes('總付出成本')) return true;
-            }
-            return false;
-        });
-
-        // Determine which cost row to use based on page
-        costRows.forEach(row => {
-            let isTW = false;
-            let isUS = false;
-            const rowStr = row.join('');
-            if (rowStr.includes('台股')) isTW = true;
-            if (rowStr.includes('美股')) isUS = true;
-            if (!isTW && !isUS) isTW = true; // Fallback
-
-            if (isUSPage && isTW) return; // Skip TW on US page
-            if (!isUSPage && isUS) return; // Skip US on Main page
-
-            // Extract value using monthly or fallback logic
-            let rowCost = 0;
-            // First try Total Col
-            const totalColVal = parseCurrency(row[totalColIdx]);
-            if (totalColVal > 0) {
-                rowCost = totalColVal;
-            } else {
-                // Try last valid month
-                let lastDataIndex = -1;
-                for (let i = aggregatedPoints.length - 1; i >= 0; i--) {
-                    if (aggregatedPoints[i] > 0) { lastDataIndex = i; break; }
-                }
-                if (lastDataIndex !== -1) {
-                    rowCost = parseCurrency(row[monthIndices[lastDataIndex]]);
-                }
-                // Fallback scan
-                if (rowCost === 0) {
-                    for (let k = 4; k < row.length; k++) {
-                        const v = parseCurrency(row[k]);
-                        if (v > 0) { rowCost = v; break; }
-                        if (k > 20) break;
-                    }
-                }
-            }
-
-            // Accumulate
-            if (isUSPage) {
-                totalCost += rowCost;
-            } else {
-                if (isUS) totalCost += (rowCost * EXCHANGE_RATE);
-                else totalCost += rowCost;
-            }
-        });
-    }
-    updateMetric('totalCostValue', totalCost, false, false, currencyFormatter);
-
-    // 7. 實際總損益 (Net Profit)
-    // Formula: Market Value + Dividends - Total Cost - Fees
-    // Market Value = lastValidValue (already aggregated correctly for page)
-    // Dividends = dividends (already aggregated? Need to check getMetric logic)
-    // Cost = totalCost
-    // Fees = fees
-
-    // Note: getMetric('股息總計') logic was simple 'findRow'. 
-    // If '股息總計' row is single bottom row, it might mix currencies or be TWD only.
-    // However, usually Dividends are separated or at bottom. 
-    // Given user instructions, let's assume the values we extracted are correct for the context.
-
-    // But wait, 'getMetric' uses 'findRow' which finds FIRST match.
-    // If US Page, and Dividends are in a separate 'US' blocks?
-    // Looking at CSV snippet, '股息' seems to be a separate section (Row 5).
-    // And it has '元大xxx', '國泰xxx'...
-    // It seems '股息總計' might be a Sum row at the very bottom.
-    // If so, on US Page, showing Total TWD Dividend might be wrong if it includes TW stocks.
-    // BUT, usually US dividends are reinvested or handling is different.
-    // Let's stick to the current 'dividends' variable but be aware.
-
-    // 7. 實際總損益 (Net Profit)
-    // 公式: 已實現損益 + 股息 - 交易成本 (排除未實現)
-    // 這代表實際已落袋的總報酬。
-    const netProfit = realized + dividends - fees;
-
-    updateMetric('netProfitValue', netProfit, true, false, currencyFormatter);
-
-    // --- Dividend Calendar Logic ---
-    // Extract Monthly Dividends
-    // "股息" section usually starts around row 5 in provided format.
-    // Structure: Name, Type, Jan, Feb... Dec, Total
-    // 股息 columns are at indices 4 to 15 (Jan=4, Dec=15)
-
-    const monthlyDividends = new Array(12).fill(0);
-    const dividendLabels = ['1月', '2月', '3月', '4月', '5月', '6月', '7月', '8月', '9月', '10月', '11月', '12月'];
-
-    // Find Dividend Section Rows
-    // Heuristic: Look for rows where type column (Col C, index 2) might be empty or specific, 
-    // but usually user puts stock name in Col B or C.
-    // Based on CSV snippet: 
-    // Row 5 Header: "股息...", "現金股利", "元大高股息"
-    // Let's filter rows that maintain the dividend section structure or just scan all rows for dividend values?
-    // Safer: Look for specific section headers if possible.
-    // But generalized approach: Iterate all rows. If a row looks like a dividend row (has values in month columns and is NOT 'Total Asset' or 'Profit'), add it.
-    // BUT we must distinguish TW vs US dividends.
-    // In CSV snippet, I see: "現金股利", "元大高股息"...
-    // And "股票股利"... 
-
-    // Improved Strategy: State-Based Extraction with Dynamic Alignment
-    // Scan rows. When we hit strict signatures of Dividend Section, start collecting.
+    // 5. 股息月曆萃取
     let inDividendSection = false;
-    let dividendRows = [];
-    let dividendJanIndex = -1; // Auto-detect column for Jan
+    const dividendRows = [];
+    let dividendJanIndex = -1;
 
-    // Pass 1: Collect Candidate Rows and Find "Total" row for alignment
-    rows.forEach((row, i) => {
+    rows.forEach((row) => {
+        if (!row) return;
         const rowStr = row.join('');
-        const firstCell = (row[0] || '').toString();
 
-        // Detect Start of Dividend Section
         if (!inDividendSection) {
-            // Check for section header
-            // Relaxed: Check if row contains "股息" AND "通知書" anywhere (handles Col shift)
-            if (rowStr.includes('股息') && rowStr.includes('通知書')) {
-                inDividendSection = true;
-            } else if (rowStr.includes('現金股利') && (rowStr.includes('元大') || rowStr.includes('國泰'))) {
-                // Fallback heuristic
+            if (
+                (rowStr.includes('股息') && rowStr.includes('通知書')) ||
+                (rowStr.includes('現金股利') && (rowStr.includes('元大') || rowStr.includes('國泰')))
+            ) {
                 inDividendSection = true;
             }
         }
 
         if (inDividendSection) {
-            // Add row to potential list
             dividendRows.push(row);
-
-            // Detect End of Section "股息總計" and Calculate Alignment
             if (rowStr.includes('股息總計')) {
                 inDividendSection = false;
-
-                // Find index of "股息總計"
-                const totalLabelIdx = row.findIndex(cell => cell && cell.includes('股息總計'));
+                const totalLabelIdx = row.findIndex((cell) => cell && cell.includes('股息總計'));
                 if (totalLabelIdx !== -1) {
-                    // Look for first valid number AFTER the label to be Jan
-                    // Usually 2 slots after? [Label, Empty, Jan]
-                    // Scan from totalLabelIdx + 1
                     for (let k = totalLabelIdx + 1; k < row.length; k++) {
                         const cellContent = (row[k] || '').trim();
                         const val = parseCurrency(row[k]);
-
-                        // Fix: STRICTLY check for non-empty cell that looks like a number
-                        // Ignor empty cells (val=0) to skip the gap column
                         if (cellContent !== '' && !isNaN(val) && val > 0) {
                             dividendJanIndex = k;
                             break;
@@ -674,208 +743,52 @@ function processData(rows) {
         }
     });
 
-    // Pass 2: Process Collected Rows using detected Alignment
-    const stockDividends = {}; // { 'StockName': [Jan, Feb... Dec] }
-
+    const stockDividends = {};
     if (dividendRows.length > 0) {
-        // If detection failed, fallback to global monthIndices[0] (Jan)
-        let janIdx = dividendJanIndex;
-        if (janIdx === -1) {
-            janIdx = (monthIndices && monthIndices.length > 0) ? monthIndices[0] : 3;
-        }
+        const janIdx = dividendJanIndex !== -1
+            ? dividendJanIndex
+            : (monthIndices.length > 0 ? monthIndices[0] : 3);
 
-        dividendRows.forEach(row => {
+        const invalidNames = ['(依通知書填入)', '標的備註', '(寫個大概就好)', '報酬金額', '報酬率', '標的'];
+
+        dividendRows.forEach((row) => {
             const rowStr = row.join('');
-            if (rowStr.includes('股息總計')) return; // Skip total row
+            if (rowStr.includes('股息總計')) return;
 
-            // Determine Name (Try Col E(4), C(2), B(1))
-            let name = (row[4] || '').trim();
-            if (!name) name = (row[2] || '').trim();
-            if (!name) name = (row[1] || '').trim();
-
-            name = name.replace(/\s+/g, '');
+            let name = (row[4] || row[2] || row[1] || '').toString().trim().replace(/\s+/g, '');
             if (!name) return;
-
-            // Filters
-            const invalidNames = ['(依通知書填入)', '標的備註', '(寫個大概就好)', '報酬金額', '報酬率', '標的'];
             if (name === '股息' || name === '現金股利' || name === '股票股利') return;
-            if (invalidNames.some(inv => name.includes(inv))) return;
+            if (invalidNames.some((inv) => name.includes(inv))) return;
 
-            // Detect TW/US
-            let isTW = true;
-            let isUS = false;
-            const usKeywords = ['BRK', 'VTI', 'QQQ', 'SPY', 'VOO', 'NVDA', 'TSLA', 'AAPL', 'MSFT', 'GOOG', 'AMZN', 'META', 'AMD', 'NFLX', '美股'];
-            if (usKeywords.some(kw => name.toUpperCase().includes(kw)) || (name.match(/^[A-Z]+$/) && !name.includes('00'))) {
-                isUS = true;
-                isTW = false;
-            }
-            if (rowStr.includes('美股')) { isUS = true; isTW = false; }
+            let isUS = isUSStockName(name) || rowStr.includes('美股');
+            if (name.includes('00') && !rowStr.includes('美股')) isUS = false;
 
             if (isUSPage && !isUS) return;
             if (!isUSPage && isUS) return;
 
-            // Initialize Array for this stock if new
             if (!stockDividends[name]) {
                 stockDividends[name] = new Array(12).fill(0);
             }
 
-            // Extract Monthly Data using janIdx
             for (let m = 0; m < 12; m++) {
                 const colIdx = janIdx + m;
                 if (colIdx < row.length) {
                     const val = parseCurrency(row[colIdx]);
                     if (val > 0) {
-                        if (isUSPage) {
-                            stockDividends[name][m] += val;
-                        } else {
-                            if (isUS) stockDividends[name][m] += (val * EXCHANGE_RATE);
-                            else stockDividends[name][m] += val;
-                        }
+                        stockDividends[name][m] += val;
                     }
                 }
             }
         });
     }
 
-    renderDividendChart(dividendLabels, stockDividends, currencyFormatter);
-
-    // Chart
-    renderChart(labels, dataPoints, isUSPage);
-
-    // Stock List (傳入最新股票月份索引 lastDataIndex)
-    renderStockList(rows, headerRowIndex, monthIndices, isUSPage, lastDataIndex);
-}
-
-// --- Chart Rendering Functions ---
-
-let divChart = null;
-
-function renderDividendChart(labels, stockDividends, formatter) {
-    const ctx = document.getElementById('dividendChart');
-    if (!ctx) return;
-
-    if (divChart) {
-        divChart.destroy();
-    }
-
-    const isDarkMode = window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches;
-
-    // Prepare Datasets
-    const datasets = [];
-    // Color Palette (Vibrant for dark mode)
-    const colors = [
-        'rgba(255, 99, 132, 0.8)',   // Red
-        'rgba(54, 162, 235, 0.8)',   // Blue
-        'rgba(255, 206, 86, 0.8)',   // Yellow
-        'rgba(75, 192, 192, 0.8)',   // Teal
-        'rgba(153, 102, 255, 0.8)',  // Purple
-        'rgba(255, 159, 64, 0.8)',   // Orange
-        'rgba(199, 199, 199, 0.8)',  // Grey
-        'rgba(233, 30, 99, 0.8)',    // Pink
-        'rgba(0, 188, 212, 0.8)',    // Cyan
-        'rgba(139, 195, 74, 0.8)',   // Light Green
-    ];
-
-    let colorIdx = 0;
-    for (const [stockName, monthlyData] of Object.entries(stockDividends)) {
-        // Only add if there is data > 0
-        if (monthlyData.some(v => v > 0)) {
-            datasets.push({
-                label: stockName,
-                data: monthlyData,
-                backgroundColor: colors[colorIdx % colors.length],
-                borderColor: colors[colorIdx % colors.length].replace('0.8', '1'),
-                borderWidth: 1,
-                borderRadius: 4,
-                stack: 'Stack 0', // Enable Stacking
-            });
-            colorIdx++;
-        }
-    }
-
-    // Sort datasets by total value for consistency? Or just let them pile up.
-    // Usually existing order is fine.
-
-    divChart = new Chart(ctx, {
-        type: 'bar',
-        data: {
-            labels: labels,
-            datasets: datasets
-        },
-        options: {
-            responsive: true,
-            maintainAspectRatio: false,
-            plugins: {
-                legend: {
-                    display: true, // Show Legend now that we have multiple stocks
-                    position: 'bottom',
-                    labels: { color: isDarkMode ? '#aaa' : '#666' }
-                },
-                tooltip: {
-                    callbacks: {
-                        label: function (context) {
-                            return context.dataset.label + ': ' + formatter(context.raw);
-                        },
-                        footer: function (tooltipItems) {
-                            let sum = 0;
-                            tooltipItems.forEach(function (tooltipItem) {
-                                sum += tooltipItem.raw;
-                            });
-                            return '當月總計: ' + formatter(sum);
-                        }
-                    }
-                },
-                datalabels: {
-                    color: '#fff',
-                    display: function (context) {
-                        return context.dataset.data[context.dataIndex] > 0;
-                    },
-                    font: {
-                        weight: 'bold',
-                        size: 11
-                    },
-                    formatter: function (value) {
-                        if (value >= 1000) return (value / 1000).toFixed(1) + 'k';
-                        return value;
-                    },
-                    anchor: 'center',
-                    align: 'center'
-                }
-            },
-            scales: {
-                y: {
-                    stacked: true, // Enable Stacking
-                    beginAtZero: true,
-                    grid: {
-                        color: isDarkMode ? 'rgba(255, 255, 255, 0.1)' : 'rgba(0, 0, 0, 0.1)'
-                    },
-                    ticks: {
-                        callback: function (value) {
-                            if (value >= 1000000) return (value / 1000000).toFixed(1) + 'M';
-                            if (value >= 1000) return (value / 1000).toFixed(0) + 'k';
-                            return value;
-                        },
-                        color: isDarkMode ? '#aaa' : '#666'
-                    }
-                },
-                x: {
-                    stacked: true, // Enable Stacking
-                    grid: { display: false },
-                    ticks: {
-                        color: isDarkMode ? '#aaa' : '#666'
-                    }
-                }
-            }
-        }
-    });
-}
-
-function renderStockList(rows, headerRowIndex, monthIndices, isUSPage, lastDataIndex = -1) {
-    const stockListBody = document.getElementById('stockListBody');
-    if (!stockListBody) return;
-    stockListBody.innerHTML = '';
-
+    // 6. 持股清單萃取
     const stocks = [];
+    const excludedKeywords = [
+        '總現值', '總付出成本', '損益試算', '獲利率%', '標的備註',
+        '總賣出金額', '總買進金額', '已實現損益', '未實現損益', '股息總計', '交易成本總計',
+        '由高而低', '占比', '持股庫存'
+    ];
 
     for (let i = headerRowIndex + 1; i < rows.length; i++) {
         const row = rows[i];
@@ -885,135 +798,407 @@ function renderStockList(rows, headerRowIndex, monthIndices, isUSPage, lastDataI
         const nameColD = row[3] ? row[3].toString().trim() : '';
         const nameColC = row[2] ? row[2].toString().trim() : '';
         const colB = row[1] ? row[1].toString().trim() : '';
-        const rowStr = row.join('');
 
         let isStock = false;
         let stockName = '';
-        // HACK: Use simple regex for US stocks (e.g. "NVDA", "VTI") vs TW (e.g. "0050", "台積電")
-        // Also explicitly check for known US stock names in Chinese (e.g. 波克夏)
 
-        // Basic Detection
         if (typeCol === '股票' && nameColD) {
             isStock = true;
             stockName = nameColD;
         } else if (!colB && nameColC) {
-            const excludedKeywords = [
-                '總現值', '總付出成本', '損益試算', '獲利率%', '標的備註',
-                '總賣出金額', '總買進金額', '已實現損益', '未實現損益', '股息總計', '交易成本總計',
-                '由高而低', '占比', '持股庫存'
-            ];
-            if (!excludedKeywords.some(kw => nameColC.includes(kw)) && nameColC.length > 1) {
+            if (!excludedKeywords.some((kw) => nameColC.includes(kw)) && nameColC.length > 1) {
                 isStock = true;
                 stockName = nameColC;
             }
         }
 
-        // US Stock Detection Logic (NOW CORRECTLY PLACED)
-        let isUSStock = false;
-        if (isStock && stockName) {
-            const usKeywords = ['波克夏', 'BRK', 'VTI', 'QQQ', 'SPY', 'VOO', 'NVDA', 'TSLA', 'AAPL', 'MSFT', 'GOOG', 'AMZN', 'META', 'AMD', 'NFLX'];
-            if (usKeywords.some(kw => stockName.toUpperCase().includes(kw))) {
-                isUSStock = true;
-            } else {
-                // Fallback: No Chinese usually means US stock (ticker only)
-                const hasChinese = /[\u4e00-\u9fa5]/.test(stockName);
-                if (!hasChinese && /[A-Za-z]/.test(stockName)) {
-                    isUSStock = true;
+        if (!isStock || !stockName) continue;
+
+        const isUSStock = isUSStockName(stockName);
+        if (isUSPage && !isUSStock) continue;
+        if (!isUSPage && isUSStock) continue;
+
+        let currentValue = 0;
+        if (lastDataIndex >= 0 && lastDataIndex < monthIndices.length) {
+            currentValue = parseCurrency(row[monthIndices[lastDataIndex]]);
+        } else {
+            for (let j = monthIndices.length - 1; j >= 0; j--) {
+                const val = parseCurrency(row[monthIndices[j]]);
+                if (val > 0) {
+                    currentValue = val;
+                    break;
                 }
             }
         }
 
-        // Filter
-        if (isUSPage && !isUSStock) isStock = false;
-
-        // Main Page: Exclude US Stocks
-        if (!isUSPage && isUSStock) isStock = false;
-
-        if (isStock && stockName) {
-            let currentValue = 0;
-
-            if (lastDataIndex >= 0 && lastDataIndex < monthIndices.length) {
-                // 僅讀取最新股票月份的數據，若該月份已賣出歸零 (0)，則不往前追溯歷史舊值
-                const colIdx = monthIndices[lastDataIndex];
-                currentValue = parseCurrency(row[colIdx]);
-            } else {
-                // Fallback: 若無法計算出最新月份，才從最後一月往前搜尋
-                for (let j = monthIndices.length - 1; j >= 0; j--) {
-                    const val = parseCurrency(row[monthIndices[j]]);
-                    if (val > 0) { currentValue = val; break; }
-                }
-            }
-
-            // 只有最新股票月份持股現值 > 0 的股票才計入並顯示
-            if (currentValue > 0) {
-                stocks.push({
-                    name: stockName,
-                    value: currentValue,
-                    isUS: isUSStock
-                });
-            }
+        if (currentValue > 0) {
+            stocks.push({ name: stockName, value: currentValue, isUS: isUSStock });
         }
     }
 
     stocks.sort((a, b) => b.value - a.value);
 
-    stocks.forEach(stock => {
-        const tr = document.createElement('tr');
+    return {
+        hasData,
+        lastValidValue,
+        trendPct,
+        labels,
+        dataPoints,
+        unrealized,
+        realized,
+        dividends,
+        fees,
+        totalProfit,
+        totalCost,
+        netProfit,
+        dividendLabels: MONTHS,
+        stockDividends,
+        stocks
+    };
+}
 
-        // Format display
-        const parts = stock.name.split('-');
-        let displayName = parts[0];
-        let code = parts[1] || '';
+/**
+ * 將解析後的結構化資料渲染至畫面
+ */
+function renderDashboard(data, isUSPage) {
+    clearUI();
 
-        // Currency Display
-        let valueStr = '';
-        if (isUSPage) {
-            valueStr = formatUSD(stock.value);
+    const formatter = isUSPage ? formatUSD : formatCurrency;
+    const totalEl = document.getElementById('totalAssetValue');
+    if (totalEl) {
+        totalEl.textContent = data.hasData ? formatter(data.lastValidValue) : (isUSPage ? '$0.00' : '$0');
+    }
+
+    // 月增減趨勢
+    const trendEl = document.getElementById('assetTrend');
+    if (trendEl) {
+        if (data.trendPct !== null) {
+            const pctText = `${Math.abs(data.trendPct).toFixed(1)}%`;
+            const isUp = data.trendPct >= 0;
+            trendEl.className = `trend ${isUp ? 'positive' : 'negative'}`;
+            trendEl.innerHTML = `<i class="ri-arrow-${isUp ? 'up' : 'down'}-line"></i> <span id="trendValue">${pctText}</span>`;
         } else {
-            if (stock.isUS) {
-                // Show USD with label or converted TWD?
-                // Plan: "indicate currency".
-                valueStr = `${formatUSD(stock.value)} <span style="font-size:0.8em; color:#94a3b8">(USD)</span>`;
-            } else {
-                valueStr = formatCurrency(stock.value);
+            trendEl.className = 'trend';
+            trendEl.innerHTML = '<span id="trendValue">--%</span>';
+        }
+    }
+
+    // 核心與詳細指標
+    updateMetric('unrealizedValue', data.unrealized, false, false, formatter);
+    updateMetric('realizedValue', data.realized, false, false, formatter);
+    updateMetric('dividendValue', data.dividends, true, false, formatter);
+    updateMetric('feeValue', data.fees, false, true, formatter);
+    updateMetric('totalProfitValue', data.totalProfit, true, false, formatter);
+    updateMetric('totalCostValue', data.totalCost, false, false, formatter);
+    updateMetric('netProfitValue', data.netProfit, true, false, formatter);
+
+    // 未實現報酬率 %
+    const roiEl = document.getElementById('unrealizedRoi');
+    if (roiEl) {
+        if (data.totalCost > 0) {
+            const roi = (data.unrealized / data.totalCost) * 100;
+            const sign = roi > 0 ? '+' : '';
+            roiEl.textContent = `${sign}${roi.toFixed(1)}%`;
+            roiEl.className = `roi-badge ${roi > 0 ? 'gain' : roi < 0 ? 'loss' : ''}`;
+        } else {
+            roiEl.textContent = '--%';
+            roiEl.className = 'roi-badge';
+        }
+    }
+
+    renderChart(data.labels, data.dataPoints, isUSPage);
+    renderDividendChart(data.dividendLabels, data.stockDividends, formatter);
+    renderStockList(data.stocks);
+}
+
+/**
+ * 繪製股息月曆堆疊長條圖（固定深色模式高對比配色）
+ */
+function renderDividendChart(labels, stockDividends, formatter) {
+    const ctx = document.getElementById('dividendChart');
+    if (!ctx) return;
+
+    if (divChart) {
+        divChart.destroy();
+        divChart = null;
+    }
+
+    const colors = [
+        'rgba(255, 99, 132, 0.85)',
+        'rgba(54, 162, 235, 0.85)',
+        'rgba(255, 206, 86, 0.85)',
+        'rgba(75, 192, 192, 0.85)',
+        'rgba(153, 102, 255, 0.85)',
+        'rgba(255, 159, 64, 0.85)',
+        'rgba(199, 199, 199, 0.85)',
+        'rgba(233, 30, 99, 0.85)',
+        'rgba(0, 188, 212, 0.85)',
+        'rgba(139, 195, 74, 0.85)'
+    ];
+
+    const datasets = [];
+    let colorIdx = 0;
+
+    for (const [stockName, monthlyData] of Object.entries(stockDividends)) {
+        if (monthlyData.some((v) => v > 0)) {
+            const bg = colors[colorIdx % colors.length];
+            datasets.push({
+                label: stockName,
+                data: monthlyData,
+                backgroundColor: bg,
+                borderColor: bg.replace('0.85', '1'),
+                borderWidth: 1,
+                borderRadius: 4,
+                stack: 'Stack 0'
+            });
+            colorIdx++;
+        }
+    }
+
+    divChart = new Chart(ctx, {
+        type: 'bar',
+        data: { labels, datasets },
+        options: {
+            responsive: true,
+            maintainAspectRatio: false,
+            plugins: {
+                legend: {
+                    display: datasets.length > 0,
+                    position: 'bottom',
+                    labels: {
+                        color: '#94a3b8',
+                        boxWidth: 12,
+                        padding: 12
+                    }
+                },
+                tooltip: {
+                    backgroundColor: 'rgba(15, 23, 42, 0.95)',
+                    callbacks: {
+                        label: (context) => `${context.dataset.label}: ${formatter(context.raw)}`,
+                        footer: (tooltipItems) => {
+                            const sum = tooltipItems.reduce((acc, item) => acc + item.raw, 0);
+                            return `當月總計: ${formatter(sum)}`;
+                        }
+                    }
+                },
+                datalabels: {
+                    color: '#fff',
+                    display: (context) => context.dataset.data[context.dataIndex] > 0,
+                    font: { weight: 'bold', size: 10 },
+                    formatter: (value) => (value >= 1000 ? `${(value / 1000).toFixed(1)}k` : value),
+                    anchor: 'center',
+                    align: 'center'
+                }
+            },
+            scales: {
+                y: {
+                    stacked: true,
+                    beginAtZero: true,
+                    grid: { color: 'rgba(255, 255, 255, 0.08)' },
+                    ticks: {
+                        color: '#94a3b8',
+                        callback: (value) => {
+                            if (value >= 1000000) return `${(value / 1000000).toFixed(1)}M`;
+                            if (value >= 1000) return `${(value / 1000).toFixed(0)}k`;
+                            return value;
+                        }
+                    }
+                },
+                x: {
+                    stacked: true,
+                    grid: { display: false },
+                    ticks: { color: '#94a3b8' }
+                }
             }
         }
+    });
+}
 
-        tr.innerHTML = `
-            <td>
-                <div class="stock-name">${displayName} <span class="stock-code">${code}</span></div>
-            </td>
-            <td class="text-right">
-                <div class="asset-value">${valueStr}</div>
-            </td>
-        `;
+/**
+ * 繪製資產趨勢折線圖（明確關閉 datalabels 避免文字重疊）
+ */
+function renderChart(labels, data, isUSPage) {
+    const canvas = document.getElementById('assetChart');
+    if (!canvas) return;
+    const ctx = canvas.getContext('2d');
+    if (myChart) myChart.destroy();
+
+    const accent = isUSPage ? '#a78bfa' : '#38bdf8';
+    const gradient = ctx.createLinearGradient(0, 0, 0, 260);
+    gradient.addColorStop(0, isUSPage ? 'rgba(167, 139, 250, 0.45)' : 'rgba(56, 189, 248, 0.45)');
+    gradient.addColorStop(1, 'rgba(56, 189, 248, 0.0)');
+
+    const formatter = isUSPage ? formatUSD : formatCurrency;
+
+    myChart = new Chart(ctx, {
+        type: 'line',
+        data: {
+            labels,
+            datasets: [{
+                label: isUSPage ? '總資產 (USD)' : '總資產 (TWD)',
+                data,
+                borderColor: accent,
+                backgroundColor: gradient,
+                borderWidth: 3,
+                pointBackgroundColor: '#fff',
+                pointBorderColor: accent,
+                pointRadius: 3.5,
+                fill: true,
+                tension: 0.35
+            }]
+        },
+        options: {
+            responsive: true,
+            maintainAspectRatio: false,
+            plugins: {
+                legend: { display: false },
+                datalabels: { display: false },
+                tooltip: {
+                    mode: 'index',
+                    intersect: false,
+                    backgroundColor: 'rgba(15, 23, 42, 0.95)',
+                    callbacks: {
+                        label: (context) => formatter(context.parsed.y)
+                    }
+                }
+            },
+            scales: {
+                x: {
+                    grid: { display: false },
+                    ticks: { color: '#94a3b8' }
+                },
+                y: {
+                    beginAtZero: false,
+                    grid: { color: 'rgba(255, 255, 255, 0.06)' },
+                    ticks: {
+                        color: '#94a3b8',
+                        maxTicksLimit: 5,
+                        callback: (value) => {
+                            if (value >= 1000000) return `${(value / 1000000).toFixed(1)}M`;
+                            if (value >= 1000) return `${(value / 1000).toFixed(0)}k`;
+                            return value;
+                        }
+                    }
+                }
+            },
+            interaction: { mode: 'nearest', axis: 'x', intersect: false }
+        }
+    });
+}
+
+/**
+ * 安全渲染持股清單（顯示持有股數，避免 innerHTML XSS）
+ */
+function renderStockList(stocks) {
+    const stockListBody = document.getElementById('stockListBody');
+    const countBadge = document.getElementById('stockCountBadge');
+    if (!stockListBody) return;
+
+    stockListBody.innerHTML = '';
+    if (countBadge) countBadge.textContent = `${stocks.length} 檔`;
+
+    if (stocks.length === 0) {
+        const tr = document.createElement('tr');
+        const td = document.createElement('td');
+        td.colSpan = 2;
+        td.className = 'empty-state';
+        td.textContent = '目前尚無持股資料';
+        tr.appendChild(td);
+        stockListBody.appendChild(tr);
+        return;
+    }
+
+    stocks.forEach((stock) => {
+        const tr = document.createElement('tr');
+        const [displayName, code] = stock.name.split('-');
+
+        // 左欄：名稱 + 代號
+        const nameTd = document.createElement('td');
+        const nameRow = document.createElement('div');
+        nameRow.className = 'stock-name-row';
+
+        const nameSpan = document.createElement('span');
+        nameSpan.textContent = displayName || stock.name;
+        nameRow.appendChild(nameSpan);
+
+        if (code) {
+            const codeSpan = document.createElement('span');
+            codeSpan.className = 'stock-code';
+            codeSpan.textContent = code;
+            nameRow.appendChild(codeSpan);
+        }
+
+        nameTd.appendChild(nameRow);
+
+        // 右欄：持有股數
+        const valTd = document.createElement('td');
+        valTd.className = 'text-right';
+        const valDiv = document.createElement('div');
+        valDiv.className = 'asset-value';
+        valDiv.textContent = formatShares(stock.value);
+        valTd.appendChild(valDiv);
+
+        tr.appendChild(nameTd);
+        tr.appendChild(valTd);
         stockListBody.appendChild(tr);
     });
 }
 
+function formatShares(num) {
+    const formatted = new Intl.NumberFormat('zh-TW', {
+        maximumFractionDigits: 4
+    }).format(num);
+    return `${formatted} 股`;
+}
+
 function clearUI() {
-    // 重設數據
-    ['unrealizedValue', 'realizedValue', 'dividendValue', 'feeValue', 'totalProfitValue', 'twAssetValue', 'usAssetValue', 'totalCostValue', 'netProfitValue'].forEach(id => {
+    [
+        'unrealizedValue',
+        'realizedValue',
+        'dividendValue',
+        'feeValue',
+        'totalProfitValue',
+        'totalCostValue',
+        'netProfitValue'
+    ].forEach((id) => {
         const el = document.getElementById(id);
         if (el) {
             el.textContent = '--';
             el.className = 'metric-value neutral';
         }
     });
+
+    const roiEl = document.getElementById('unrealizedRoi');
+    if (roiEl) {
+        roiEl.textContent = '--%';
+        roiEl.className = 'roi-badge';
+    }
+
     const stockListBody = document.getElementById('stockListBody');
     if (stockListBody) stockListBody.innerHTML = '';
+
+    const countBadge = document.getElementById('stockCountBadge');
+    if (countBadge) countBadge.textContent = '0 檔';
 
     if (myChart) {
         myChart.destroy();
         myChart = null;
     }
-    document.getElementById('assetTrend').innerHTML = '<span id="trendValue">--%</span>';
-    document.getElementById('assetTrend').className = 'trend';
+    if (divChart) {
+        divChart.destroy();
+        divChart = null;
+    }
+
+    const trendEl = document.getElementById('assetTrend');
+    if (trendEl) {
+        trendEl.innerHTML = '<span id="trendValue">--%</span>';
+        trendEl.className = 'trend';
+    }
 }
 
 function parseCurrency(str) {
     if (!str) return 0;
-    const clean = parseFloat(str.replace(/,/g, '').trim());
+    const clean = parseFloat(str.toString().replace(/,/g, '').trim());
     return isNaN(clean) ? 0 : clean;
 }
 
@@ -1022,8 +1207,8 @@ function updateMetric(elementId, value, forcePositive = false, isExpense = false
     if (!el) return;
 
     el.textContent = formatter(value);
-
     el.className = 'metric-value';
+
     if (isExpense) {
         el.classList.add('loss');
     } else if (value > 0 || forcePositive) {
@@ -1049,53 +1234,4 @@ function formatUSD(num) {
         currency: 'USD',
         maximumFractionDigits: 2
     }).format(num);
-}
-
-function renderChart(labels, data, isUSPage) {
-    const ctx = document.getElementById('assetChart').getContext('2d');
-    if (myChart) myChart.destroy();
-
-    const gradient = ctx.createLinearGradient(0, 0, 0, 400);
-    gradient.addColorStop(0, 'rgba(56, 189, 248, 0.5)');
-    gradient.addColorStop(1, 'rgba(56, 189, 248, 0.0)');
-
-    myChart = new Chart(ctx, {
-        type: 'line',
-        data: {
-            labels: labels,
-            datasets: [{
-                label: isUSPage ? '總資產 (USD)' : '總資產 (TWD)',
-                data: data,
-                borderColor: '#38bdf8',
-                backgroundColor: gradient,
-                borderWidth: 3,
-                pointBackgroundColor: '#fff',
-                pointBorderColor: '#38bdf8',
-                fill: true,
-                tension: 0.4
-            }]
-        },
-        options: {
-            responsive: true,
-            maintainAspectRatio: false,
-            plugins: {
-                legend: { display: false },
-                tooltip: {
-                    mode: 'index',
-                    intersect: false,
-                    backgroundColor: 'rgba(15, 23, 42, 0.9)',
-                    callbacks: {
-                        label: function (context) {
-                            return isUSPage ? formatUSD(context.parsed.y) : formatCurrency(context.parsed.y);
-                        }
-                    }
-                }
-            },
-            scales: {
-                x: { grid: { display: false } },
-                y: { display: false, grid: { display: false } }
-            },
-            interaction: { mode: 'nearest', axis: 'x', intersect: false }
-        }
-    });
 }

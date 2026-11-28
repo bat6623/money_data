@@ -4,7 +4,8 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>台股資產統計 | TW Asset Stats</title>
+    <title>資產統計 | Asset Stats</title>
+    <link rel="icon" href="icon.svg" type="image/svg+xml">
     <!-- Google Fonts -->
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -36,157 +37,155 @@
     <div class="app-container">
         <header class="glass-header">
             <div class="header-content">
-                <h1>台股資產統計</h1>
+                <h1 id="pageTitle">台股資產統計</h1>
                 <div class="subtitle-row">
-                    <select id="yearSelect" class="year-select">
-                        <option value="2026">2026 年度</option>
-                        <option value="2025">2025 年度</option>
-                        <option value="2024">2024 年度</option>
-                    </select>
+                    <select id="yearSelect" class="year-select" aria-label="選擇年度"></select>
+                    <div class="market-switch" id="marketSwitch" role="tablist" aria-label="切換市場">
+                        <button type="button" class="market-btn active" data-market="tw" role="tab" aria-selected="true">
+                            台股 TWD
+                        </button>
+                        <button type="button" class="market-btn" data-market="us" role="tab" aria-selected="false">
+                            美股 USD
+                        </button>
+                    </div>
                 </div>
             </div>
-            <div style="display: flex; gap: 8px;">
-                <a href="us.html" class="refresh-btn"
-                    style="text-decoration: none; color: var(--text-primary); display: flex; align-items: center; justify-content: center;">
-                    <i class="ri-money-dollar-circle-line"></i>
-                </a>
-                <div class="refresh-btn" id="refreshBtn">
+            <div class="header-actions">
+                <button type="button" class="icon-btn" id="refreshBtn" title="重新抓取最新資料" aria-label="重新抓取最新資料">
                     <i class="ri-refresh-line"></i>
-                </div>
-                <div class="refresh-btn" id="settingsBtn" style="margin-left: 4px;">
+                </button>
+                <button type="button" class="icon-btn" id="settingsBtn" title="清除快取並更新版本" aria-label="清除快取並更新版本">
                     <i class="ri-settings-3-line"></i>
-                </div>
+                </button>
             </div>
         </header>
 
-        <main class="dashboard">
-            <!-- 總資產卡片 -->
-            <section class="card summary-card glass-panel" id="totalAssetCard">
-                <div class="card-icon"><i class="ri-wallet-3-line"></i></div>
-                <div class="card-info">
-                    <h2>所有年度結算金額</h2>
-                    <p class="amount" id="totalAssetValue">載入中...</p>
-                    <span class="trend positive" id="assetTrend">
-                        <i class="ri-arrow-up-line"></i> <span id="trendValue">--%</span>
-                    </span>
-                </div>
-            </section>
+        <main class="dashboard" id="dashboardMain">
+            <div class="dashboard-left">
+                <!-- 總資產卡片 -->
+                <section class="card summary-card glass-panel" id="totalAssetCard">
+                    <div class="card-icon" id="summaryIcon"><i class="ri-wallet-3-line"></i></div>
+                    <div class="card-info">
+                        <h2 id="summaryTitle">台股總現值 (TWD)</h2>
+                        <p class="amount" id="totalAssetValue">載入中...</p>
+                        <div class="summary-meta">
+                            <span class="trend" id="assetTrend">
+                                <span id="trendValue">--%</span>
+                            </span>
+                            <span class="cache-badge" id="cacheStatus"></span>
+                        </div>
+                    </div>
+                </section>
 
-            <!-- 資產分佈子卡片 -->
-            <section class="breakdown-grid"
-                style="display: grid; grid-template-columns: 1fr; gap: 16px; margin-bottom: 24px;">
-                <!-- 台股 -->
-                <div class="glass-panel"
-                    style="padding: 16px; display: flex; flex-direction: column; align-items: center;">
-                    <h3 style="font-size: 0.85rem; color: var(--text-secondary); margin-bottom: 4px;">🇹🇼 台股現值</h3>
-                    <p class="metric-value" id="twAssetValue" style="font-size: 1.1rem;">--</p>
-                </div>
-            </section>
+                <!-- 歷年已實現報酬總覽 -->
+                <section class="card glass-panel annual-section">
+                    <div class="section-header-row">
+                        <h3 class="section-title accent">各年度目前已實現報酬</h3>
+                        <span class="total-badge" id="allYearsRealizedTotal">累計 --</span>
+                    </div>
+                    <p class="section-hint">已實現損益 + 股息 - 交易成本（點擊年度可切換明細）</p>
+                    <div class="annual-grid" id="annualRealizedGrid">
+                        <!-- JS 動態生成各年度卡片 -->
+                    </div>
+                </section>
 
-            <!-- 詳細數據分區 -->
-            <div class="metrics-container"
-                style="display: flex; flex-direction: column; gap: 24px; margin-bottom: 24px;">
-
-                <!-- Section 1: 核心獲利 -->
-                <section>
-                    <h3 class="section-title"
-                        style="margin-bottom: 12px; font-size: 0.9rem; opacity: 0.8; border-left: 3px solid var(--accent-color); padding-left: 8px;">
-                        核心獲利指標</h3>
-                    <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); gap: 16px;">
-                        <!-- 實際總損益 (Highlight) -->
-                        <div class="metric-card glass-panel highlight">
-                            <h3>實際總賺賠</h3>
-                            <div class="tooltip-container">
+                <!-- 詳細數據分區 -->
+                <div class="metrics-container">
+                    <!-- 核心獲利 -->
+                    <section>
+                        <h3 class="section-title accent" id="coreProfitTitle">當年度核心獲利指標</h3>
+                        <div class="metrics-grid single-col">
+                            <div class="metric-card glass-panel highlight">
+                                <div class="metric-header">
+                                    <h3>實際總賺賠</h3>
+                                    <span class="metric-formula">已實現 + 配息 - 手續費</span>
+                                </div>
                                 <p class="metric-value gain" id="netProfitValue">--</p>
-                                <span class="tooltip-text">已實現+配息-手續費</span>
                             </div>
                         </div>
-                    </div>
-                </section>
+                    </section>
 
-                <!-- Section 2: 持股現況 -->
-                <section>
-                    <h3 class="section-title"
-                        style="margin-bottom: 12px; font-size: 0.9rem; opacity: 0.8; border-left: 3px solid var(--text-secondary); padding-left: 8px;">
-                        持股現況</h3>
-                    <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); gap: 16px;">
-                        <!-- 總投入成本 -->
-                        <div class="metric-card glass-panel">
-                            <h3>總投入成本</h3>
-                            <p class="metric-value neutral" id="totalCostValue">--</p>
+                    <!-- 持股現況 -->
+                    <section>
+                        <h3 class="section-title" id="holdingStatusTitle">持股現況</h3>
+                        <div class="metrics-grid">
+                            <div class="metric-card glass-panel">
+                                <h3>總投入成本</h3>
+                                <p class="metric-value neutral" id="totalCostValue">--</p>
+                            </div>
+                            <div class="metric-card glass-panel">
+                                <div class="metric-header">
+                                    <h3>未實現損益</h3>
+                                    <span class="roi-badge" id="unrealizedRoi">--%</span>
+                                </div>
+                                <p class="metric-value gain" id="unrealizedValue">--</p>
+                            </div>
                         </div>
-                        <!-- 未實現損益 -->
-                        <div class="metric-card glass-panel">
-                            <h3>未實現損益</h3>
-                            <p class="metric-value gain" id="unrealizedValue">--</p>
-                        </div>
-                    </div>
-                </section>
+                    </section>
 
-                <!-- Section 3: 已實現與配息 -->
-                <section>
-                    <h3 class="section-title"
-                        style="margin-bottom: 12px; font-size: 0.9rem; opacity: 0.8; border-left: 3px solid var(--text-secondary); padding-left: 8px;">
-                        已實現與配息</h3>
-                    <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); gap: 16px;">
-                        <!-- 已實現損益 -->
-                        <div class="metric-card glass-panel">
-                            <h3>已實現損益</h3>
-                            <p class="metric-value gain" id="realizedValue">--</p>
+                    <!-- 已實現與配息 -->
+                    <section>
+                        <h3 class="section-title" id="realizedSectionTitle">已實現與配息</h3>
+                        <div class="metrics-grid">
+                            <div class="metric-card glass-panel">
+                                <h3>已實現損益</h3>
+                                <p class="metric-value gain" id="realizedValue">--</p>
+                            </div>
+                            <div class="metric-card glass-panel">
+                                <h3>年度總配息</h3>
+                                <p class="metric-value gain" id="dividendValue">--</p>
+                            </div>
+                            <div class="metric-card glass-panel">
+                                <h3>交易成本</h3>
+                                <p class="metric-value loss" id="feeValue">--</p>
+                            </div>
+                            <div class="metric-card glass-panel">
+                                <h3>已實現總損益</h3>
+                                <p class="metric-value gain" id="totalProfitValue">--</p>
+                            </div>
                         </div>
-                        <!-- 歷年總配息 -->
-                        <div class="metric-card glass-panel">
-                            <h3>歷年總配息</h3>
-                            <p class="metric-value gain" id="dividendValue">--</p>
-                        </div>
-                        <!-- 交易成本 -->
-                        <div class="metric-card glass-panel">
-                            <h3>交易成本</h3>
-                            <p class="metric-value expense" id="feeValue">--</p>
-                        </div>
-                        <!-- 已實現總損益 (Total Realized including Dividends) -->
-                        <div class="metric-card glass-panel">
-                            <h3>已實現總損益</h3>
-                            <p class="metric-value gain" id="totalProfitValue">--</p>
-                        </div>
-                    </div>
-                </section>
-
+                    </section>
+                </div>
             </div>
-            <!-- 圖表區域 -->
-            <section class="card chart-card glass-panel">
-                <h3>資產趨勢</h3>
-                <div class="chart-container">
-                    <canvas id="assetChart"></canvas>
-                </div>
-            </section>
 
-            <!-- 股息月曆 (New) -->
-            <!-- 股息月曆 (New) -->
-            <section class="card glass-panel" style="margin-top: 24px;">
-                <h2 style="margin-bottom: 16px;">股息月曆</h2>
-                <div style="height: 300px; position: relative;">
-                    <canvas id="dividendChart"></canvas>
-                </div>
-            </section>
+            <div class="dashboard-right">
+                <!-- 資產趨勢圖 -->
+                <section class="card chart-card glass-panel">
+                    <h3 id="assetChartTitle">資產趨勢 (TWD)</h3>
+                    <div class="chart-container">
+                        <canvas id="assetChart"></canvas>
+                    </div>
+                </section>
 
-            <!-- 持股清單 -->
-            <section class="card list-card glass-panel">
-                <h3>持股清單</h3>
-                <div class="table-container">
-                    <table class="stock-table">
-                        <thead>
-                            <tr>
-                                <th>名稱</th>
-                                <th class="text-right">現值</th>
-                            </tr>
-                        </thead>
-                        <tbody id="stockListBody">
-                            <!-- JS 生成列表項目 -->
-                        </tbody>
-                    </table>
-                </div>
-            </section>
+                <!-- 股息月曆 -->
+                <section class="card chart-card glass-panel">
+                    <h3>股息月曆</h3>
+                    <div class="chart-container dividend-chart-container">
+                        <canvas id="dividendChart"></canvas>
+                    </div>
+                </section>
+
+                <!-- 持股清單 -->
+                <section class="card list-card glass-panel">
+                    <div class="section-header-row">
+                        <h3>持股清單</h3>
+                        <span class="stock-count-badge" id="stockCountBadge">0 檔</span>
+                    </div>
+                    <div class="table-container">
+                        <table class="stock-table">
+                            <thead>
+                                <tr>
+                                    <th>名稱</th>
+                                    <th class="text-right" id="stockValueHeader">持有股數</th>
+                                </tr>
+                            </thead>
+                            <tbody id="stockListBody">
+                                <!-- JS 動態生成 -->
+                            </tbody>
+                        </table>
+                    </div>
+                </section>
+            </div>
         </main>
     </div>
 
