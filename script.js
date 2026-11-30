@@ -1,10 +1,16 @@
 const BASE_URL = 'https://docs.google.com/spreadsheets/d/e/2PACX-1vSL_mRAf-5YAR9vnzSkhOYhhY1eXsq-E-QAoHi1Gapdektd0gdAjJnAoG_6pIa5HA/pub?output=csv';
 
-const SHEET_GIDS = {
+// 預設年度工作表；試算表「設定」分頁讀得到時會以它為準（新增年度不必改程式）
+let SHEET_GIDS = {
     '2026': '1909984551',
     '2025': '2051125391',
     '2024': '893886517'
 };
+const SETTINGS_GID = '101'; // 「設定」分頁：年度、工作表編號、年度目標
+const LIVE_GID = '100'; // 「即時持股」分頁：現價 × 股數
+const PRIVACY_KEY = 'asset_stats_privacy';
+const ANOMALY_THRESHOLD = 0.5; // 與前後月份差超過 50% 視為疑似填錯
+const MASK = '••••';
 
 const CACHE_TTL_MS = 15 * 60 * 1000; // sessionStorage 快取有效期：15 分鐘
 const CACHE_KEY_PREFIX = 'asset_stats_csv_v1_';
@@ -21,8 +27,13 @@ const state = {
     market: 'tw', // 'tw' | 'us'
     year: '2026',
     isAnimating: false,
-    requestId: 0
+    requestId: 0,
+    privacy: false,
+    goals: {} // { [year]: { tw: number, us: number } }
 };
+
+// 即時持股（最新年度才使用）：{ rate, holdings: [{ name, market, shares, price, valueOrig, valueTwd }] }
+let liveData = null;
 
 // 記憶體快取：{ [year]: { rows: Array, fetchedAt: number, source: 'network' | 'cache' } }
 const memoryCache = new Map();
@@ -32,19 +43,148 @@ const inflightFetches = new Map();
 // 圖表實例
 let myChart = null;
 let divChart = null;
+let longTermChart = null;
+let allocationChart = null;
 
 // 初始化
 document.addEventListener('DOMContentLoaded', () => {
+    initPrivacy();
     initYearSelect();
     initMarketFromURL();
     bindEvents();
-    loadAllAndRender(false);
+    boot(false);
 });
+
+/**
+ * 先讀「設定」分頁（年度清單與目標），再載入資料；即時持股平行讀取
+ */
+async function boot(forceRefresh) {
+    await loadSettings();
+    initYearSelect(state.year);
+    loadLive().then(() => renderCurrentView(false));
+    await loadAllAndRender(forceRefresh);
+}
+
+function fetchCsv(gid) {
+    return new Promise((resolve, reject) => {
+        Papa.parse(`${BASE_URL}&gid=${gid}&t=${Date.now()}`, {
+            download: true,
+            complete: (results) => resolve(results.data || []),
+            error: (err) => reject(err)
+        });
+    });
+}
+
+async function loadSettings() {
+    try {
+        const rows = await fetchCsv(SETTINGS_GID);
+        const headerIdx = rows.findIndex((r) => Array.isArray(r) && r.includes('年度') && r.includes('工作表編號'));
+        if (headerIdx === -1) return;
+        const header = rows[headerIdx];
+        const col = (name) => header.findIndex((h) => String(h).includes(name));
+        const yearCol = col('年度');
+        const gidCol = col('工作表編號');
+        const twGoalCol = col('台股');
+        const usGoalCol = col('美股');
+
+        const gids = {};
+        const goals = {};
+        rows.slice(headerIdx + 1).forEach((r) => {
+            const year = String(r[yearCol] || '').trim();
+            const gid = String(r[gidCol] || '').trim();
+            if (!/^\d{4}$/.test(year) || !/^\d+$/.test(gid)) return;
+            gids[year] = gid;
+            goals[year] = {
+                tw: twGoalCol !== -1 ? parseCurrency(r[twGoalCol]) : 0,
+                us: usGoalCol !== -1 ? parseCurrency(r[usGoalCol]) : 0
+            };
+        });
+        if (Object.keys(gids).length > 0) {
+            SHEET_GIDS = gids;
+            state.goals = goals;
+        }
+    } catch (err) {
+        console.warn('讀取設定分頁失敗，使用預設年度:', err);
+    }
+}
+
+async function loadLive() {
+    try {
+        const rows = await fetchCsv(LIVE_GID);
+        const headerIdx = rows.findIndex((r) => Array.isArray(r) && r.includes('名稱') && r.includes('股數'));
+        if (headerIdx === -1) return;
+        const header = rows[headerIdx];
+        const idx = (name) => header.findIndex((h) => String(h).startsWith(name));
+        const c = {
+            name: idx('名稱'), market: idx('市場'), shares: idx('股數'), price: idx('現價'),
+            orig: idx('市值（原幣）'), twd: idx('市值（台幣）')
+        };
+
+        let rate = 0;
+        rows.slice(0, headerIdx).forEach((r) => {
+            const k = r.findIndex((v) => String(v).includes('美元匯率'));
+            if (k !== -1) rate = parseCurrency(r[k + 1]);
+        });
+
+        const holdings = [];
+        for (const r of rows.slice(headerIdx + 1)) {
+            const name = String(r[c.name] || '').trim();
+            if (!name) break; // 持股表格到空白列為止
+            const market = String(r[c.market] || '').includes('美') ? 'us' : 'tw';
+            const price = parseCurrency(r[c.price]);
+            holdings.push({
+                name,
+                market,
+                shares: parseCurrency(r[c.shares]),
+                price: price > 0 ? price : null,
+                valueOrig: price > 0 ? parseCurrency(r[c.orig]) : null,
+                valueTwd: price > 0 ? parseCurrency(r[c.twd]) : null
+            });
+        }
+        liveData = { rate, holdings };
+    } catch (err) {
+        console.warn('讀取即時持股失敗，持股清單只顯示股數:', err);
+    }
+}
+
+/**
+ * 隱藏金額：只遮金額與股數，百分比照常顯示
+ */
+function initPrivacy() {
+    try {
+        state.privacy = localStorage.getItem(PRIVACY_KEY) === '1';
+    } catch (err) {
+        state.privacy = false;
+    }
+    syncPrivacyUI();
+}
+
+function togglePrivacy() {
+    state.privacy = !state.privacy;
+    try {
+        localStorage.setItem(PRIVACY_KEY, state.privacy ? '1' : '0');
+    } catch (err) {
+        // 無痕模式等情況存不了，不影響本次使用
+    }
+    syncPrivacyUI();
+    renderCurrentView(false);
+    renderAnnualRealizedSummary();
+}
+
+function syncPrivacyUI() {
+    const btn = document.getElementById('privacyBtn');
+    if (!btn) return;
+    btn.innerHTML = state.privacy ? '<i class="ri-eye-off-line"></i>' : '<i class="ri-eye-line"></i>';
+    const label = state.privacy ? '顯示金額' : '隱藏金額';
+    btn.title = label;
+    btn.setAttribute('aria-label', label);
+    btn.setAttribute('aria-pressed', String(state.privacy));
+}
 
 /**
  * 依據 SHEET_GIDS 動態產生年份選單（由新到舊）
  */
-function initYearSelect() {
+function initYearSelect(preferredYear) {
     const yearSelect = document.getElementById('yearSelect');
     if (!yearSelect) return;
 
@@ -58,7 +198,7 @@ function initYearSelect() {
     });
 
     if (years.length > 0) {
-        state.year = years[0];
+        state.year = years.includes(preferredYear) ? preferredYear : years[0];
         yearSelect.value = state.year;
     }
 }
@@ -84,6 +224,11 @@ function bindEvents() {
     const marketSwitch = document.getElementById('marketSwitch');
     const refreshBtn = document.getElementById('refreshBtn');
     const settingsBtn = document.getElementById('settingsBtn');
+    const privacyBtn = document.getElementById('privacyBtn');
+
+    if (privacyBtn) {
+        privacyBtn.addEventListener('click', togglePrivacy);
+    }
 
     if (yearSelect) {
         yearSelect.addEventListener('change', (e) => {
@@ -117,7 +262,7 @@ function bindEvents() {
             refreshBtn.classList.remove('spinning');
             void refreshBtn.offsetWidth; // 觸發重繪以重播動畫
             refreshBtn.classList.add('spinning');
-            loadAllAndRender(true);
+            boot(true);
         });
     }
 
@@ -380,7 +525,8 @@ async function renderCurrentView(forceRefresh = false) {
 
         const isUS = state.market === 'us';
         const parsed = parseSheetForMarket(rows, isUS);
-        renderDashboard(parsed, isUS);
+        const other = parseSheetForMarket(rows, !isUS);
+        renderDashboard(parsed, isUS, other);
         renderAnnualRealizedSummary();
 
         if (cacheStatusEl) {
@@ -469,6 +615,8 @@ function renderAnnualRealizedSummary() {
         gridEl.appendChild(itemBtn);
     });
 
+    renderLongTermChart();
+
     if (loadedCount > 0) {
         totalBadge.textContent = `累計 ${formatter(allYearsSum)}`;
         totalBadge.className = `total-badge ${allYearsSum > 0 ? 'gain' : allYearsSum < 0 ? 'loss' : ''}`;
@@ -509,6 +657,8 @@ function parseSheetForMarket(rows, isUSPage) {
         lastValidValue: 0,
         trendPct: null,
         trendRefLabel: '',
+        anomalies: [],
+        anomalyMonths: [],
         labels: [],
         dataPoints: [],
         costPoints: [],
@@ -652,6 +802,23 @@ function parseSheetForMarket(rows, isUSPage) {
         trendRefLabel = prevIdx === lastIdx - 1 ? '較上月' : `較${MONTHS[prevIdx]}`;
     }
 
+    // 4. 疑似填錯：某月與前後兩個月都差超過 50%（例：少打一位數）
+    const anomalies = [];
+    const checkSeries = (series, label) => {
+        for (let k = 1; k < monthsWithData.length - 1; k++) {
+            const prev = series[monthsWithData[k - 1]];
+            const cur = series[monthsWithData[k]];
+            const next = series[monthsWithData[k + 1]];
+            if (prev > 0 && cur > 0 && next > 0
+                && Math.abs(cur / prev - 1) > ANOMALY_THRESHOLD
+                && Math.abs(cur / next - 1) > ANOMALY_THRESHOLD) {
+                anomalies.push({ monthIdx: monthsWithData[k], label, value: cur });
+            }
+        }
+    };
+    checkSeries(value, '總現值');
+    checkSeries(cost, '總付出成本');
+
     const totalCost = cost[lastIdx];
     const unrealized = totalCost > 0 ? value[lastIdx] - totalCost : 0;
     const realized = sum(realizedByMonth);
@@ -669,6 +836,8 @@ function parseSheetForMarket(rows, isUSPage) {
         lastValidValue: value[lastIdx],
         trendPct,
         trendRefLabel,
+        anomalies,
+        anomalyMonths: monthsWithData.map((i) => anomalies.some((a) => a.monthIdx === i && a.label === '總現值')),
         labels: monthsWithData.map((i) => MONTHS[i]),
         dataPoints: monthsWithData.map((i) => value[i]),
         costPoints: monthsWithData.map((i) => (cost[i] > 0 ? cost[i] : null)),
@@ -696,7 +865,7 @@ function sumDividends(stockDividends) {
 /**
  * 將解析後的結構化資料渲染至畫面
  */
-function renderDashboard(data, isUSPage) {
+function renderDashboard(data, isUSPage, otherData) {
     clearUI();
 
     const formatter = isUSPage ? formatUSD : formatCurrency;
@@ -740,9 +909,64 @@ function renderDashboard(data, isUSPage) {
     setValue('dividendValue', formatter(data.dividends), toneOf(data.dividends));
     setValue('feeValue', formatter(data.fees), 'muted');
 
-    renderChart(data.labels, data.dataPoints, data.costPoints, isUSPage);
-    renderDividendChart(data.dividendLabels, data.stockDividends, formatter, isUSPage);
-    renderStockList(data.stocks);
+    renderCombinedTotal(data, otherData, isUSPage);
+    renderWarnings(data.anomalies, formatter);
+    renderGoal(data.netProfit, formatter, isUSPage);
+
+    renderChart(data.labels, data.dataPoints, data.costPoints, isUSPage, data.anomalyMonths);
+    renderDividendChart(data.dividendLabels, data.stockDividends, formatter, isUSPage, data.totalCost);
+    renderHoldings(data.stocks, isUSPage, formatter);
+}
+
+/**
+ * 台股＋美股合計（以台幣計，美金依即時匯率換算）
+ */
+function renderCombinedTotal(data, otherData, isUSPage) {
+    const el = document.getElementById('combinedTotal');
+    if (!el) return;
+    const rate = liveData && liveData.rate;
+    const tw = isUSPage ? otherData : data;
+    const us = isUSPage ? data : otherData;
+    if (!rate || !tw || !us || !tw.hasData || !us.hasData) {
+        el.hidden = true;
+        return;
+    }
+    const total = tw.lastValidValue + us.lastValidValue * rate;
+    el.textContent = `台美合計 ${formatCurrency(total)}（匯率 ${rate.toFixed(2)}）`;
+    el.hidden = false;
+}
+
+function renderWarnings(anomalies, formatter) {
+    const card = document.getElementById('dataWarning');
+    const list = document.getElementById('dataWarningList');
+    if (!card || !list) return;
+    list.innerHTML = '';
+    if (!anomalies || anomalies.length === 0) {
+        card.hidden = true;
+        return;
+    }
+    anomalies.forEach((a) => {
+        const li = document.createElement('li');
+        li.textContent = `${state.year} 年 ${MONTHS[a.monthIdx]}「${a.label}」${formatter(a.value)}，與前後月份差超過 ${ANOMALY_THRESHOLD * 100}%`;
+        list.appendChild(li);
+    });
+    card.hidden = false;
+}
+
+function renderGoal(netProfit, formatter, isUSPage) {
+    const block = document.getElementById('goalBlock');
+    const fill = document.getElementById('goalFill');
+    const text = document.getElementById('goalText');
+    if (!block || !fill || !text) return;
+    const goal = state.goals[state.year] && state.goals[state.year][isUSPage ? 'us' : 'tw'];
+    if (!goal || goal <= 0) {
+        block.hidden = true;
+        return;
+    }
+    const pct = (netProfit / goal) * 100;
+    fill.style.width = `${Math.max(0, Math.min(pct, 100))}%`;
+    text.textContent = `年度目標 ${formatter(goal)} · 已達成 ${pct.toFixed(1)}%`;
+    block.hidden = false;
 }
 
 function toneOf(value) {
@@ -760,6 +984,7 @@ function setValue(elementId, text, tone) {
 }
 
 function formatAxisValue(value) {
+    if (state.privacy) return '';
     const abs = Math.abs(value);
     if (abs >= 1000000) return `${(value / 1000000).toFixed(1)}M`;
     if (abs >= 1000) return `${(value / 1000).toFixed(0)}k`;
@@ -771,7 +996,7 @@ const AXIS_TICK = { color: '#94a3b8', font: { size: 10 } };
 /**
  * 股息月曆：每月一根總額長條，點擊／滑過時列出各檔明細
  */
-function renderDividendChart(labels, stockDividends, formatter, isUSPage) {
+function renderDividendChart(labels, stockDividends, formatter, isUSPage, totalCost) {
     const ctx = document.getElementById('dividendChart');
     if (!ctx) return;
 
@@ -785,7 +1010,11 @@ function renderDividendChart(labels, stockDividends, formatter, isUSPage) {
     const yearTotal = sum(monthlyTotals);
 
     const badge = document.getElementById('dividendTotalBadge');
-    if (badge) badge.textContent = yearTotal > 0 ? `全年 ${formatter(yearTotal)}` : '尚無配息';
+    if (badge) {
+        // 殖利率 = 全年股息 ÷ 最新投入成本
+        const yieldText = yearTotal > 0 && totalCost > 0 ? ` · 殖利率 ${((yearTotal / totalCost) * 100).toFixed(1)}%` : '';
+        badge.textContent = yearTotal > 0 ? `全年 ${formatter(yearTotal)}${yieldText}` : '尚無配息';
+    }
 
     // 沒有配息時不畫空座標軸，改顯示文字
     const container = ctx.parentElement;
@@ -825,7 +1054,7 @@ function renderDividendChart(labels, stockDividends, formatter, isUSPage) {
                     }
                 },
                 datalabels: {
-                    display: (context) => context.dataset.data[context.dataIndex] > 0,
+                    display: (context) => !state.privacy && context.dataset.data[context.dataIndex] > 0,
                     color: '#cbd5e1',
                     anchor: 'end',
                     align: 'end',
@@ -852,7 +1081,7 @@ function renderDividendChart(labels, stockDividends, formatter, isUSPage) {
 /**
  * 資產趨勢：總現值與投入成本兩條線，兩線距離即未實現損益
  */
-function renderChart(labels, data, costData, isUSPage) {
+function renderChart(labels, data, costData, isUSPage, anomalyMonths = []) {
     const canvas = document.getElementById('assetChart');
     if (!canvas) return;
     const ctx = canvas.getContext('2d');
@@ -872,9 +1101,9 @@ function renderChart(labels, data, costData, isUSPage) {
         borderColor: accent,
         backgroundColor: gradient,
         borderWidth: 2.5,
-        pointBackgroundColor: '#fff',
-        pointBorderColor: accent,
-        pointRadius: 3,
+        pointBackgroundColor: anomalyMonths.map((bad) => (bad ? '#fbbf24' : '#fff')),
+        pointBorderColor: anomalyMonths.map((bad) => (bad ? '#fbbf24' : accent)),
+        pointRadius: anomalyMonths.map((bad) => (bad ? 6 : 3)),
         fill: true,
         tension: 0.35
     }];
@@ -1003,6 +1232,7 @@ function renderStockList(stocks) {
 }
 
 function formatShares(num) {
+    if (state.privacy) return `${MASK} 股`;
     const formatted = new Intl.NumberFormat('zh-TW', {
         maximumFractionDigits: 4
     }).format(num);
@@ -1036,6 +1266,10 @@ function clearUI() {
         divChart.destroy();
         divChart = null;
     }
+    if (allocationChart) {
+        allocationChart.destroy();
+        allocationChart = null;
+    }
 
     const trendEl = document.getElementById('assetTrend');
     if (trendEl) {
@@ -1051,6 +1285,7 @@ function parseCurrency(str) {
 }
 
 function formatCurrency(num) {
+    if (state.privacy) return `$${MASK}`;
     return new Intl.NumberFormat('zh-TW', {
         style: 'currency',
         currency: 'TWD',
@@ -1059,9 +1294,245 @@ function formatCurrency(num) {
 }
 
 function formatUSD(num) {
+    if (state.privacy) return `US$${MASK}`;
     return new Intl.NumberFormat('en-US', {
         style: 'currency',
         currency: 'USD',
         maximumFractionDigits: 2
     }).format(num);
+}
+
+const PALETTE = ['#38bdf8', '#a78bfa', '#f472b6', '#fbbf24', '#34d399', '#fb923c', '#60a5fa', '#e879f9', '#94a3b8', '#2dd4bf'];
+
+function splitStockName(name) {
+    const dashIdx = name.lastIndexOf('-');
+    return dashIdx > 0
+        ? { displayName: name.slice(0, dashIdx), code: name.slice(dashIdx + 1) }
+        : { displayName: name, code: '' };
+}
+
+/**
+ * 持股清單：最新年度且讀得到「即時持股」時顯示市值與佔比，否則只顯示股數
+ */
+function renderHoldings(stocks, isUSPage, formatter) {
+    const header = document.getElementById('stockValueHeader');
+    const wrap = document.getElementById('allocationWrap');
+    const countBadge = document.getElementById('stockCountBadge');
+    const body = document.getElementById('stockListBody');
+    const market = isUSPage ? 'us' : 'tw';
+    const isLatestYear = state.year === getSortedYears()[0];
+    const items = liveData && isLatestYear
+        ? liveData.holdings.filter((h) => h.market === market && h.shares > 0)
+        : [];
+
+    if (items.length === 0) {
+        if (header) header.textContent = '持有股數';
+        if (wrap) wrap.hidden = true;
+        renderStockList(stocks);
+        return;
+    }
+
+    const valueOf = (h) => (isUSPage ? h.valueOrig : h.valueTwd);
+    items.sort((a, b) => (valueOf(b) || 0) - (valueOf(a) || 0));
+    const total = sum(items.map((h) => valueOf(h) || 0));
+
+    if (header) header.textContent = '即時市值';
+    if (countBadge) countBadge.textContent = `${items.length} 檔 · 即時報價`;
+    body.innerHTML = '';
+
+    items.forEach((h, i) => {
+        const { displayName, code } = splitStockName(h.name);
+        const value = valueOf(h);
+        const pct = value && total > 0 ? (value / total) * 100 : null;
+        const color = PALETTE[i % PALETTE.length];
+
+        const tr = document.createElement('tr');
+
+        const nameTd = document.createElement('td');
+        const nameRow = document.createElement('div');
+        nameRow.className = 'stock-name-row';
+        const dot = document.createElement('span');
+        dot.className = 'legend-dot';
+        dot.style.background = color;
+        const nameSpan = document.createElement('span');
+        nameSpan.textContent = displayName;
+        nameRow.append(dot, nameSpan);
+        if (code) {
+            const codeSpan = document.createElement('span');
+            codeSpan.className = 'stock-code';
+            codeSpan.textContent = code;
+            nameRow.appendChild(codeSpan);
+        }
+        const sharesLine = document.createElement('div');
+        sharesLine.className = 'stock-sub';
+        sharesLine.textContent = h.price
+            ? `${formatShares(h.shares)} × ${state.privacy ? MASK : h.price.toLocaleString('zh-TW')}`
+            : formatShares(h.shares);
+        nameTd.append(nameRow, sharesLine);
+
+        const valTd = document.createElement('td');
+        valTd.className = 'text-right';
+        const valDiv = document.createElement('div');
+        valDiv.className = 'asset-value';
+        valDiv.textContent = value ? formatter(value) : '無報價';
+        valTd.appendChild(valDiv);
+        if (pct !== null) {
+            const shareRow = document.createElement('div');
+            shareRow.className = 'stock-share-row';
+            const bar = document.createElement('div');
+            bar.className = 'share-bar-bg';
+            const fill = document.createElement('div');
+            fill.className = 'share-bar-fill';
+            fill.style.width = `${pct}%`;
+            fill.style.background = color;
+            bar.appendChild(fill);
+            const pctSpan = document.createElement('span');
+            pctSpan.className = 'share-pct';
+            pctSpan.textContent = `${pct.toFixed(1)}%`;
+            shareRow.append(bar, pctSpan);
+            valTd.appendChild(shareRow);
+        }
+
+        tr.append(nameTd, valTd);
+        body.appendChild(tr);
+    });
+
+    // 資產配置圓環圖
+    const canvas = document.getElementById('allocationChart');
+    const priced = items.filter((h) => valueOf(h));
+    if (!wrap || !canvas || priced.length === 0) return;
+    wrap.hidden = false;
+    if (allocationChart) allocationChart.destroy();
+    allocationChart = new Chart(canvas, {
+        type: 'doughnut',
+        data: {
+            labels: priced.map((h) => splitStockName(h.name).displayName),
+            datasets: [{
+                data: priced.map(valueOf),
+                backgroundColor: priced.map((h) => PALETTE[items.indexOf(h) % PALETTE.length]),
+                borderColor: 'rgba(15, 23, 42, 0.9)',
+                borderWidth: 2
+            }]
+        },
+        options: {
+            responsive: true,
+            maintainAspectRatio: false,
+            cutout: '68%',
+            plugins: {
+                legend: { display: false },
+                datalabels: { display: false },
+                tooltip: {
+                    backgroundColor: 'rgba(15, 23, 42, 0.95)',
+                    callbacks: {
+                        label: (context) => `${context.label}  ${((context.raw / total) * 100).toFixed(1)}%`
+                    }
+                }
+            }
+        }
+    });
+}
+
+/**
+ * 歷年資產趨勢：把所有已載入年度的月資料接成一條線
+ */
+function renderLongTermChart() {
+    const card = document.getElementById('longTermCard');
+    const canvas = document.getElementById('longTermChart');
+    if (!card || !canvas) return;
+
+    const isUS = state.market === 'us';
+    const labels = [];
+    const values = [];
+    const costs = [];
+    let yearsWithData = 0;
+
+    [...getSortedYears()].reverse().forEach((year) => {
+        const mem = memoryCache.get(year);
+        if (!mem) return;
+        const d = parseSheetForMarket(mem.rows, isUS);
+        if (!d.hasData) return;
+        yearsWithData++;
+        d.labels.forEach((label, i) => {
+            labels.push(`${year.slice(2)}/${label.replace('月', '')}`);
+            values.push(d.dataPoints[i]);
+            costs.push(d.costPoints[i]);
+        });
+    });
+
+    if (longTermChart) {
+        longTermChart.destroy();
+        longTermChart = null;
+    }
+    if (yearsWithData < 2) {
+        card.hidden = true;
+        return;
+    }
+    card.hidden = false;
+
+    const title = document.getElementById('longTermTitle');
+    if (title) title.textContent = isUS ? '歷年資產趨勢 (USD)' : '歷年資產趨勢 (TWD)';
+
+    const accent = isUS ? '#a78bfa' : '#38bdf8';
+    const formatter = isUS ? formatUSD : formatCurrency;
+    longTermChart = new Chart(canvas, {
+        type: 'line',
+        data: {
+            labels,
+            datasets: [
+                {
+                    label: '總現值',
+                    data: values,
+                    borderColor: accent,
+                    backgroundColor: isUS ? 'rgba(167, 139, 250, 0.12)' : 'rgba(56, 189, 248, 0.12)',
+                    borderWidth: 2,
+                    pointRadius: 0,
+                    pointHoverRadius: 4,
+                    fill: true,
+                    tension: 0.3
+                },
+                {
+                    label: '投入成本',
+                    data: costs,
+                    borderColor: 'rgba(148, 163, 184, 0.8)',
+                    borderDash: [5, 4],
+                    borderWidth: 1.5,
+                    pointRadius: 0,
+                    fill: false,
+                    tension: 0.3,
+                    spanGaps: true
+                }
+            ]
+        },
+        options: {
+            responsive: true,
+            maintainAspectRatio: false,
+            plugins: {
+                legend: {
+                    position: 'bottom',
+                    labels: { color: '#94a3b8', boxWidth: 14, boxHeight: 2, padding: 14, font: { size: 11 } }
+                },
+                datalabels: { display: false },
+                tooltip: {
+                    mode: 'index',
+                    intersect: false,
+                    backgroundColor: 'rgba(15, 23, 42, 0.95)',
+                    callbacks: {
+                        title: (items) => `20${items[0].label.replace('/', ' 年 ')} 月`,
+                        label: (context) => `${context.dataset.label}  ${formatter(context.parsed.y)}`
+                    }
+                }
+            },
+            scales: {
+                x: {
+                    grid: { display: false },
+                    ticks: { ...AXIS_TICK, autoSkip: true, maxTicksLimit: 8, maxRotation: 0 }
+                },
+                y: {
+                    grid: { color: 'rgba(255, 255, 255, 0.06)' },
+                    ticks: { ...AXIS_TICK, maxTicksLimit: 5, callback: formatAxisValue }
+                }
+            },
+            interaction: { mode: 'index', intersect: false }
+        }
+    });
 }

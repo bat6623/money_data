@@ -1,4 +1,4 @@
-const CACHE_NAME = 'asset-stats-v6';
+const CACHE_NAME = 'asset-stats-v7';
 const ASSETS_TO_CACHE = [
     './',
     './index.html',

@@ -51,6 +51,9 @@
                 </div>
             </div>
             <div class="header-actions">
+                <button type="button" class="icon-btn" id="privacyBtn" title="隱藏金額" aria-label="隱藏金額" aria-pressed="false">
+                    <i class="ri-eye-line"></i>
+                </button>
                 <button type="button" class="icon-btn" id="refreshBtn" title="重新抓取最新資料" aria-label="重新抓取最新資料">
                     <i class="ri-refresh-line"></i>
                 </button>
@@ -74,7 +77,15 @@
                             </span>
                             <span class="cache-badge" id="cacheStatus"></span>
                         </div>
+                        <p class="combined-total" id="combinedTotal" hidden></p>
                     </div>
+                </section>
+
+                <!-- 疑似填錯提醒 -->
+                <section class="card warning-card" id="dataWarning" role="status" hidden>
+                    <div class="warning-title"><i class="ri-error-warning-line"></i> 這些數字可能填錯了</div>
+                    <ul class="warning-list" id="dataWarningList"></ul>
+                    <p class="warning-hint">請到試算表確認；確定沒錯可以忽略。</p>
                 </section>
 
                 <!-- 持股現況 -->
@@ -102,6 +113,10 @@
                         <span class="metric-formula">已實現 + 股息</span>
                     </div>
                     <p class="net-value neutral" id="netProfitValue">--</p>
+                    <div class="goal" id="goalBlock" hidden>
+                        <div class="goal-bar"><div class="goal-fill" id="goalFill"></div></div>
+                        <div class="goal-text" id="goalText"></div>
+                    </div>
                     <dl class="breakdown">
                         <div class="breakdown-row">
                             <dt>已實現損益</dt>
@@ -140,6 +155,14 @@
                     </div>
                 </section>
 
+                <!-- 歷年資產趨勢 -->
+                <section class="card chart-card glass-panel" id="longTermCard" hidden>
+                    <h3 id="longTermTitle">歷年資產趨勢</h3>
+                    <div class="chart-container">
+                        <canvas id="longTermChart"></canvas>
+                    </div>
+                </section>
+
                 <!-- 股息月曆 -->
                 <section class="card chart-card glass-panel">
                     <div class="section-header-row chart-header">
@@ -156,6 +179,9 @@
                     <div class="section-header-row">
                         <h3>持股清單</h3>
                         <span class="stock-count-badge" id="stockCountBadge">0 檔</span>
+                    </div>
+                    <div class="allocation-container" id="allocationWrap" hidden>
+                        <canvas id="allocationChart" aria-label="資產配置"></canvas>
                     </div>
                     <div class="table-container">
                         <table class="stock-table">
