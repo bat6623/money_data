@@ -3,21 +3,18 @@
 
 <head>
     <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>資產統計 | Asset Stats</title>
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+    <meta name="theme-color" content="#121310">
+    <title>資產看板</title>
     <link rel="icon" href="icon.svg" type="image/svg+xml">
-    <!-- Google Fonts -->
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link
-        href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&family=Noto+Sans+TC:wght@300;400;500;700&display=swap"
+        href="https://fonts.googleapis.com/css2?family=Martian+Mono:wght@400;500;600&family=Noto+Sans+TC:wght@400;500;700&display=swap"
         rel="stylesheet">
-    <!-- Remix Icon -->
     <link href="https://cdn.jsdelivr.net/npm/remixicon@3.5.0/fonts/remixicon.css" rel="stylesheet">
-    <!-- Chart.js -->
     <script src="https://cdn.jsdelivr.net/npm/chart.js@4.6.2/dist/chart.umd.min.js"></script>
     <script src="https://cdn.jsdelivr.net/npm/chartjs-plugin-datalabels@2.0.0/dist/chartjs-plugin-datalabels.min.js"></script>
-    <!-- PapaParse -->
     <script src="https://cdnjs.cloudflare.com/ajax/libs/PapaParse/5.4.1/papaparse.min.js"></script>
 
     <link rel="stylesheet" href="styles.css">
@@ -26,54 +23,50 @@
         if ('serviceWorker' in navigator) {
             window.addEventListener('load', () => {
                 navigator.serviceWorker.register('./service-worker.js')
-                    .then(reg => console.log('SW registered!', reg))
-                    .catch(err => console.log('SW registration failed: ', err));
+                    .catch(err => console.warn('Service Worker 註冊失敗：', err));
             });
         }
     </script>
 </head>
 
 <body>
-    <div class="app-container">
-        <header class="glass-header">
-            <div class="header-content">
+    <div class="app">
+        <header class="topbar">
+            <div class="topbar-row">
                 <h1 id="pageTitle">台股資產統計</h1>
-                <div class="subtitle-row">
-                    <select id="yearSelect" class="year-select" aria-label="選擇年度"></select>
-                    <div class="market-switch" id="marketSwitch" role="tablist" aria-label="切換市場">
-                        <button type="button" class="market-btn active" data-market="tw" role="tab" aria-selected="true">
-                            台股 TWD
-                        </button>
-                        <button type="button" class="market-btn" data-market="us" role="tab" aria-selected="false">
-                            美股 USD
-                        </button>
-                    </div>
+                <div class="header-actions">
+                    <button type="button" class="icon-btn" id="connectBtn" title="私人連線" aria-label="私人連線" aria-controls="connectPanel">
+                        <i class="ri-lock-unlock-line"></i>
+                    </button>
+                    <button type="button" class="icon-btn" id="privacyBtn" title="隱藏金額" aria-label="隱藏金額" aria-pressed="false">
+                        <i class="ri-eye-line"></i>
+                    </button>
+                    <button type="button" class="icon-btn" id="refreshBtn" title="重新抓取最新資料" aria-label="重新抓取最新資料">
+                        <i class="ri-refresh-line"></i>
+                    </button>
+                    <button type="button" class="icon-btn" id="settingsBtn" title="清除快取並更新版本" aria-label="清除快取並更新版本">
+                        <i class="ri-settings-3-line"></i>
+                    </button>
                 </div>
             </div>
-            <div class="header-actions">
-                <button type="button" class="icon-btn" id="connectBtn" title="私人連線" aria-label="私人連線" aria-controls="connectPanel">
-                    <i class="ri-lock-unlock-line"></i>
-                </button>
-                <button type="button" class="icon-btn" id="privacyBtn" title="隱藏金額" aria-label="隱藏金額" aria-pressed="false">
-                    <i class="ri-eye-line"></i>
-                </button>
-                <button type="button" class="icon-btn" id="refreshBtn" title="重新抓取最新資料" aria-label="重新抓取最新資料">
-                    <i class="ri-refresh-line"></i>
-                </button>
-                <button type="button" class="icon-btn" id="settingsBtn" title="清除快取並更新版本" aria-label="清除快取並更新版本">
-                    <i class="ri-settings-3-line"></i>
-                </button>
+            <div class="controls-row">
+                <select id="yearSelect" class="year-select" aria-label="選擇年度"></select>
+                <div class="market-switch" id="marketSwitch" role="tablist" aria-label="切換市場">
+                    <button type="button" class="market-btn active" data-market="tw" role="tab" aria-selected="true">台股</button>
+                    <button type="button" class="market-btn" data-market="us" role="tab" aria-selected="false">美股</button>
+                </div>
+                <span class="cache-badge" id="cacheStatus"></span>
             </div>
         </header>
 
         <!-- 私人連線設定 -->
-        <section class="card glass-panel connect-panel" id="connectPanel" aria-labelledby="connectTitle" hidden>
-            <div class="section-header-row">
-                <h3 id="connectTitle" class="connect-title">私人連線</h3>
+        <section class="panel connect-panel" id="connectPanel" aria-labelledby="connectTitle" hidden>
+            <div class="panel-head">
+                <h2 id="connectTitle" class="panel-title">私人連線</h2>
                 <button type="button" class="text-btn" id="connectClose">收起</button>
             </div>
             <p class="connect-status" id="connectStatus" role="status">目前讀取公開資料</p>
-            <p class="section-hint">從你的私人試算表讀資料，試算表不用發佈。網址和密碼只存在這台裝置，換手機或電腦要再輸入一次。</p>
+            <p class="hint">從你的私人試算表讀資料，試算表不用發佈。網址和密碼只存在這台裝置，換手機或電腦要再輸入一次。</p>
             <form class="connect-form" id="connectForm" novalidate>
                 <label class="field">
                     <span>Apps Script 網址</span>
@@ -91,142 +84,131 @@
         </section>
 
         <main class="dashboard" id="dashboardMain">
-            <div class="dashboard-left">
-                <!-- 總資產卡片 -->
-                <section class="card summary-card glass-panel" id="totalAssetCard">
-                    <div class="card-icon" id="summaryIcon"><i class="ri-wallet-3-line"></i></div>
-                    <div class="card-info">
-                        <h2 id="summaryTitle">台股總現值 (TWD)</h2>
-                        <p class="amount" id="totalAssetValue">載入中...</p>
-                        <div class="summary-meta">
-                            <span class="trend" id="assetTrend">
-                                <span id="trendValue">--%</span>
-                            </span>
-                            <span class="cache-badge" id="cacheStatus"></span>
-                        </div>
-                        <p class="combined-total" id="combinedTotal" hidden></p>
+            <!-- 看板：第一個畫面就是全部重點 -->
+            <section class="board" aria-label="今年總覽">
+                <div class="cell cell-hero">
+                    <div class="cell-label">
+                        <span id="netProfitTitle">實際總賺賠</span>
+                        <span class="cell-note">已實現 + 股息</span>
                     </div>
-                </section>
-
-                <!-- 疑似填錯提醒 -->
-                <section class="card warning-card" id="dataWarning" role="status" hidden>
-                    <div class="warning-title"><i class="ri-error-warning-line"></i> 這些數字可能填錯了</div>
-                    <ul class="warning-list" id="dataWarningList"></ul>
-                    <p class="warning-hint">請到試算表確認；確定沒錯可以忽略。</p>
-                </section>
-
-                <!-- 持股現況 -->
-                <section class="metrics-section">
-                    <h3 class="section-title" id="holdingStatusTitle">持股現況</h3>
-                    <div class="metrics-grid">
-                        <div class="metric-card glass-panel">
-                            <h3>總投入成本</h3>
-                            <p class="metric-value neutral" id="totalCostValue">--</p>
-                        </div>
-                        <div class="metric-card glass-panel">
-                            <div class="metric-header">
-                                <h3>未實現損益</h3>
-                                <span class="roi-badge" id="unrealizedRoi">--%</span>
-                            </div>
-                            <p class="metric-value neutral" id="unrealizedValue">--</p>
-                        </div>
-                    </div>
-                </section>
-
-                <!-- 當年度實際總賺賠（含明細） -->
-                <section class="card glass-panel highlight net-card">
-                    <div class="metric-header">
-                        <h3 id="netProfitTitle">實際總賺賠</h3>
-                        <span class="metric-formula">已實現 + 股息</span>
-                    </div>
-                    <p class="net-value neutral" id="netProfitValue">--</p>
+                    <p class="hero-value num neutral" id="netProfitValue" data-flip>--</p>
                     <div class="goal" id="goalBlock" hidden>
                         <div class="goal-bar"><div class="goal-fill" id="goalFill"></div></div>
                         <div class="goal-text" id="goalText"></div>
                     </div>
                     <dl class="breakdown">
                         <div class="breakdown-row">
-                            <dt>已實現損益</dt>
-                            <dd class="neutral" id="realizedValue">--</dd>
+                            <dt>已實現</dt>
+                            <dd class="num neutral" id="realizedValue">--</dd>
                         </div>
                         <div class="breakdown-row">
                             <dt>股息</dt>
-                            <dd class="neutral" id="dividendValue">--</dd>
+                            <dd class="num neutral" id="dividendValue">--</dd>
                         </div>
                         <div class="breakdown-row">
-                            <dt>交易成本<span class="dt-note">已含在已實現內</span></dt>
-                            <dd class="neutral" id="feeValue">--</dd>
+                            <dt>交易成本</dt>
+                            <dd class="num neutral" id="feeValue">--</dd>
+                            <dd class="dd-note">已含在已實現</dd>
                         </div>
                     </dl>
-                </section>
+                </div>
 
-                <!-- 歷年已實現報酬總覽 -->
-                <section class="card glass-panel annual-section">
-                    <div class="section-header-row">
-                        <h3 class="section-title accent">各年度實際總賺賠</h3>
-                        <span class="total-badge" id="allYearsRealizedTotal">累計 --</span>
-                    </div>
-                    <p class="section-hint">點擊年度可切換明細</p>
-                    <div class="annual-grid" id="annualRealizedGrid">
-                        <!-- JS 動態生成各年度卡片 -->
-                    </div>
-                </section>
-                <!-- 歷年資產趨勢 -->
-                <section class="card chart-card glass-panel" id="longTermCard" hidden>
-                    <h3 id="longTermTitle">歷年資產趨勢</h3>
-                    <div class="chart-container">
-                        <canvas id="longTermChart"></canvas>
-                    </div>
-                </section>
-            </div>
+                <div class="cell" id="totalAssetCard">
+                    <div class="cell-label" id="summaryTitle">台股總現值</div>
+                    <p class="cell-value num" id="totalAssetValue" data-flip>載入中</p>
+                    <span class="trend" id="assetTrend">--%</span>
+                </div>
+                <div class="cell">
+                    <div class="cell-label">未實現損益</div>
+                    <p class="cell-value num neutral" id="unrealizedValue" data-flip>--</p>
+                    <span class="roi-badge" id="unrealizedRoi">--%</span>
+                </div>
+                <div class="cell">
+                    <div class="cell-label">投入成本</div>
+                    <p class="cell-value num neutral" id="totalCostValue" data-flip>--</p>
+                    <span class="cell-sub">最新月份</span>
+                </div>
+                <div class="cell">
+                    <div class="cell-label">台美合計</div>
+                    <p class="cell-value num neutral" id="combinedTotal" data-flip>--</p>
+                    <span class="cell-sub" id="combinedRate">需要即時持股資料</span>
+                </div>
+            </section>
 
-            <div class="dashboard-right">
-                <!-- 資產趨勢圖 -->
-                <section class="card chart-card glass-panel" id="assetChartCard">
-                    <h3 id="assetChartTitle">資產趨勢 (TWD)</h3>
-                    <div class="chart-container">
-                        <canvas id="assetChart"></canvas>
-                    </div>
-                </section>
+            <!-- 疑似填錯提醒 -->
+            <section class="warning" id="dataWarning" role="status" hidden>
+                <div class="warning-title"><i class="ri-error-warning-line" aria-hidden="true"></i>這些數字可能填錯了</div>
+                <ul class="warning-list" id="dataWarningList"></ul>
+                <p class="warning-hint">請到試算表確認；確定沒錯可以忽略。</p>
+            </section>
 
-                <!-- 股息月曆 -->
-                <section class="card chart-card glass-panel">
-                    <div class="section-header-row chart-header">
-                        <h3>股息月曆</h3>
-                        <span class="stock-count-badge" id="dividendTotalBadge">--</span>
-                    </div>
-                    <div class="chart-container dividend-chart-container">
-                        <canvas id="dividendChart"></canvas>
-                    </div>
-                </section>
-
-                <!-- 持股清單 -->
-                <section class="card list-card glass-panel">
-                    <div class="section-header-row">
-                        <h3>持股清單</h3>
-                        <span class="stock-count-badge" id="stockCountBadge">0 檔</span>
-                    </div>
-                    <div class="allocation-container" id="allocationWrap" hidden>
-                        <canvas id="allocationChart" aria-label="資產配置"></canvas>
-                        <div class="allocation-center" aria-hidden="true">
-                            <span class="allocation-center-label">即時市值</span>
-                            <span class="allocation-center-value" id="allocationTotal">--</span>
+            <div class="columns">
+                <div class="column">
+                    <!-- 資產趨勢：今年／歷年 -->
+                    <section class="panel">
+                        <div class="panel-head">
+                            <h2 class="panel-title" id="assetChartTitle">資產趨勢</h2>
+                            <div class="tabs" role="tablist" aria-label="趨勢範圍">
+                                <button type="button" class="tab active" id="trendTabYear" role="tab" aria-selected="true" aria-controls="assetChartCard">今年</button>
+                                <button type="button" class="tab" id="trendTabAll" role="tab" aria-selected="false" aria-controls="longTermCard" hidden>歷年</button>
+                            </div>
                         </div>
-                    </div>
-                    <div class="table-container">
-                        <table class="stock-table">
-                            <thead>
-                                <tr>
-                                    <th>名稱</th>
-                                    <th class="text-right" id="stockValueHeader">持有股數</th>
-                                </tr>
-                            </thead>
-                            <tbody id="stockListBody">
-                                <!-- JS 動態生成 -->
-                            </tbody>
-                        </table>
-                    </div>
-                </section>
+                        <div class="chart-container" id="assetChartCard" role="tabpanel" aria-labelledby="trendTabYear">
+                            <canvas id="assetChart"></canvas>
+                        </div>
+                        <div class="chart-container" id="longTermCard" role="tabpanel" aria-labelledby="trendTabAll" hidden>
+                            <canvas id="longTermChart"></canvas>
+                        </div>
+                    </section>
+
+                    <!-- 股息 -->
+                    <section class="panel">
+                        <div class="panel-head">
+                            <h2 class="panel-title">股息</h2>
+                            <span class="badge num" id="dividendTotalBadge">--</span>
+                        </div>
+                        <div class="chart-container dividend-chart-container">
+                            <canvas id="dividendChart"></canvas>
+                        </div>
+                    </section>
+                </div>
+
+                <div class="column">
+                    <!-- 持股 -->
+                    <section class="panel">
+                        <div class="panel-head">
+                            <h2 class="panel-title">持股</h2>
+                            <span class="badge" id="stockCountBadge">0 檔</span>
+                        </div>
+                        <div class="allocation" id="allocationWrap" hidden>
+                            <div class="allocation-head">
+                                <span>即時市值合計</span>
+                                <span class="num" id="allocationTotal">--</span>
+                            </div>
+                            <div class="allocation-bar" id="allocationBar" role="img" aria-label="持股配置"></div>
+                        </div>
+                        <div class="table-container">
+                            <table class="stock-table">
+                                <thead>
+                                    <tr>
+                                        <th scope="col">名稱</th>
+                                        <th scope="col" class="text-right" id="stockValueHeader">持有股數</th>
+                                    </tr>
+                                </thead>
+                                <tbody id="stockListBody"></tbody>
+                            </table>
+                        </div>
+                    </section>
+
+                    <!-- 各年度 -->
+                    <section class="panel">
+                        <div class="panel-head">
+                            <h2 class="panel-title">各年度實際總賺賠</h2>
+                            <span class="badge num" id="allYearsRealizedTotal">累計 --</span>
+                        </div>
+                        <div class="annual-list" id="annualRealizedGrid"></div>
+                    </section>
+                </div>
             </div>
         </main>
     </div>

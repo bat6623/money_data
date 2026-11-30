@@ -1,1 +1,4 @@
 .DS_Store
+# 設計審查截圖含真實金額，不可提交
+.impeccable/review/
+.impeccable/mocks/

@@ -36,7 +36,8 @@ const state = {
     isAnimating: false,
     requestId: 0,
     privacy: false,
-    userPickedYear: false, // 使用者自己選過年度後，不再自動跳到最新有資料的年度
+    userPickedYear: false,
+    trendTab: 'year', // 'year' | 'all' // 使用者自己選過年度後，不再自動跳到最新有資料的年度
     goals: {} // { [year]: { tw: number, us: number } }
 };
 
@@ -52,7 +53,6 @@ const inflightFetches = new Map();
 let myChart = null;
 let divChart = null;
 let longTermChart = null;
-let allocationChart = null;
 
 // 初始化
 document.addEventListener('DOMContentLoaded', () => {
@@ -86,6 +86,24 @@ async function boot(forceRefresh) {
         renderCurrentView(false);
         renderAnnualRealizedSummary();
     }
+}
+
+/** 資產趨勢分頁：今年／歷年 */
+function setTrendTab(tab) {
+    state.trendTab = tab;
+    [['year', 'trendTabYear', 'assetChartCard'], ['all', 'trendTabAll', 'longTermCard']].forEach(([key, tabId, panelId]) => {
+        const btn = document.getElementById(tabId);
+        const panel = document.getElementById(panelId);
+        const on = key === tab;
+        if (btn) {
+            btn.classList.toggle('active', on);
+            btn.setAttribute('aria-selected', String(on));
+        }
+        if (panel) panel.hidden = !on;
+    });
+    // 圖表在隱藏時量不到尺寸，切回來時重新算一次
+    const chart = tab === 'all' ? longTermChart : myChart;
+    if (chart) chart.resize();
 }
 
 /** 已載入的年度中，最新一個有總現值資料的年度 */
@@ -387,6 +405,11 @@ function bindEvents() {
         privacyBtn.addEventListener('click', togglePrivacy);
     }
 
+    const yearTab = document.getElementById('trendTabYear');
+    const allTab = document.getElementById('trendTabAll');
+    if (yearTab) yearTab.addEventListener('click', () => setTrendTab('year'));
+    if (allTab) allTab.addEventListener('click', () => setTrendTab('all'));
+
     const connectBtn = document.getElementById('connectBtn');
     const connectForm = document.getElementById('connectForm');
     const connectClear = document.getElementById('connectClear');
@@ -455,8 +478,8 @@ function syncMarketUI() {
     const summaryIcon = document.getElementById('summaryIcon');
 
     if (pageTitle) pageTitle.textContent = isUS ? '美股資產統計' : '台股資產統計';
-    if (summaryTitle) summaryTitle.textContent = isUS ? '美股總現值 (USD)' : '台股總現值 (TWD)';
-    if (assetChartTitle) assetChartTitle.textContent = isUS ? '資產趨勢 (USD)' : '資產趨勢 (TWD)';
+    if (summaryTitle) summaryTitle.textContent = isUS ? '美股總現值（美金）' : '台股總現值';
+    if (assetChartTitle) assetChartTitle.textContent = isUS ? '資產趨勢（美金）' : '資產趨勢';
     if (summaryIcon) {
         summaryIcon.innerHTML = isUS
             ? '<i class="ri-money-dollar-circle-line"></i>'
@@ -672,7 +695,7 @@ async function renderCurrentView(forceRefresh = false) {
 
     const hasCached = !forceRefresh && memoryCache.has(state.year);
     if (!hasCached && statusEl) {
-        statusEl.innerHTML = '<span style="font-size:1rem; opacity:0.7;">更新中...</span>';
+        setValue('totalAssetValue', '更新中', 'muted');
     }
 
     try {
@@ -713,62 +736,61 @@ async function renderCurrentView(forceRefresh = false) {
  * 渲染「各年度目前已實現報酬」卡片網格與累計總和
  */
 function renderAnnualRealizedSummary() {
-    const gridEl = document.getElementById('annualRealizedGrid');
+    const listEl = document.getElementById('annualRealizedGrid');
     const totalBadge = document.getElementById('allYearsRealizedTotal');
-    if (!gridEl || !totalBadge) return;
+    if (!listEl || !totalBadge) return;
 
     const isUS = state.market === 'us';
     const formatter = isUS ? formatUSD : formatCurrency;
-    const years = getSortedYears();
 
     let allYearsSum = 0;
     let loadedCount = 0;
+    listEl.innerHTML = '';
 
-    gridEl.innerHTML = '';
+    const thisYear = new Date().getFullYear();
+    getSortedYears().forEach((year) => {
+        // 還沒開始的年度、也還沒有資料時，不放進列表
+        const mem = memoryCache.get(year);
+        if (Number(year) > thisYear && (!mem || !parseSheetForMarket(mem.rows, isUS).hasData)) return;
 
-    years.forEach((year) => {
-        const itemBtn = document.createElement('button');
-        itemBtn.type = 'button';
-        itemBtn.className = `annual-item${year === state.year ? ' active' : ''}`;
+        const row = document.createElement('button');
+        row.type = 'button';
+        row.className = `annual-row${year === state.year ? ' active' : ''}`;
+        row.setAttribute('aria-pressed', String(year === state.year));
 
-        const topRow = document.createElement('div');
-        topRow.className = 'annual-item-top';
+        const yearEl = document.createElement('span');
+        yearEl.className = 'annual-year';
+        yearEl.textContent = year;
 
-        const yearTag = document.createElement('span');
-        yearTag.className = 'annual-year-tag';
-        yearTag.textContent = `${year} 年度`;
+        const detailEl = document.createElement('span');
+        detailEl.className = 'annual-detail';
 
-        const statusTag = document.createElement('span');
-        statusTag.textContent = year === state.year ? '檢視中' : '切換';
-
-        topRow.appendChild(yearTag);
-        topRow.appendChild(statusTag);
-
-        const valEl = document.createElement('div');
-        const detailEl = document.createElement('div');
-        detailEl.className = 'annual-breakdown';
+        const netEl = document.createElement('span');
+        netEl.className = 'annual-net';
 
         const memEntry = memoryCache.get(year);
-        if (memEntry) {
-            const summary = parseSheetForMarket(memEntry.rows, isUS);
-            const net = summary.netProfit;
-            allYearsSum += net;
-            loadedCount++;
-
-            valEl.className = `annual-net-value ${net > 0 ? 'gain' : net < 0 ? 'loss' : 'neutral'}`;
-            valEl.textContent = formatter(net);
-            detailEl.textContent = `已實現 ${formatter(summary.realized)} · 息 ${formatter(summary.dividends)}`;
+        if (!memEntry) {
+            detailEl.textContent = '讀取中';
+            netEl.textContent = '--';
+            netEl.classList.add('muted');
         } else {
-            valEl.className = 'annual-net-value neutral';
-            valEl.textContent = '載入中...';
-            detailEl.textContent = '讀取年度資料中';
+            const summary = parseSheetForMarket(memEntry.rows, isUS);
+            const hasAny = summary.hasData || summary.realized !== 0 || summary.dividends !== 0;
+            if (!hasAny) {
+                detailEl.textContent = '尚無資料';
+                netEl.textContent = '--';
+                netEl.classList.add('muted');
+            } else {
+                allYearsSum += summary.netProfit;
+                loadedCount++;
+                detailEl.textContent = `已實現 ${formatter(summary.realized)} · 息 ${formatter(summary.dividends)}`;
+                netEl.textContent = formatter(summary.netProfit);
+                netEl.classList.add(toneOf(summary.netProfit));
+            }
         }
 
-        itemBtn.appendChild(topRow);
-        itemBtn.appendChild(valEl);
-        itemBtn.appendChild(detailEl);
-
-        itemBtn.addEventListener('click', () => {
+        row.append(yearEl, detailEl, netEl);
+        row.addEventListener('click', () => {
             if (state.year === year) return;
             state.year = year;
             state.userPickedYear = true;
@@ -776,21 +798,14 @@ function renderAnnualRealizedSummary() {
             if (yearSelect) yearSelect.value = year;
             renderCurrentView(false);
         });
-
-        gridEl.appendChild(itemBtn);
+        listEl.appendChild(row);
     });
 
     renderLongTermChart();
 
-    if (loadedCount > 0) {
-        totalBadge.textContent = `累計 ${formatter(allYearsSum)}`;
-        totalBadge.className = `total-badge ${allYearsSum > 0 ? 'gain' : allYearsSum < 0 ? 'loss' : ''}`;
-    } else {
-        totalBadge.textContent = '累計 --';
-        totalBadge.className = 'total-badge';
-    }
+    totalBadge.textContent = loadedCount > 0 ? `累計 ${formatter(allYearsSum)}` : '累計 --';
+    totalBadge.className = `badge num ${loadedCount > 0 ? toneOf(allYearsSum) : ''}`;
 }
-
 
 /**
  * 判斷股票名稱是否屬於美股
@@ -1034,10 +1049,7 @@ function renderDashboard(data, isUSPage, otherData) {
     clearUI();
 
     const formatter = isUSPage ? formatUSD : formatCurrency;
-    const totalEl = document.getElementById('totalAssetValue');
-    if (totalEl) {
-        totalEl.textContent = data.hasData ? formatter(data.lastValidValue) : formatter(0);
-    }
+    setValue('totalAssetValue', data.hasData ? formatter(data.lastValidValue) : '尚無資料', data.hasData ? 'neutral' : 'muted');
 
     // 月增減趨勢（註明比較基準）
     const trendEl = document.getElementById('assetTrend');
@@ -1087,18 +1099,18 @@ function renderDashboard(data, isUSPage, otherData) {
  * 台股＋美股合計（以台幣計，美金依即時匯率換算）
  */
 function renderCombinedTotal(data, otherData, isUSPage) {
-    const el = document.getElementById('combinedTotal');
-    if (!el) return;
+    const rateEl = document.getElementById('combinedRate');
     const rate = liveData && liveData.rate;
     const tw = isUSPage ? otherData : data;
     const us = isUSPage ? data : otherData;
     if (!rate || !tw || !us || !tw.hasData || !us.hasData) {
-        el.hidden = true;
+        setValue('combinedTotal', '--', 'muted');
+        if (rateEl) rateEl.textContent = '需要即時持股資料';
         return;
     }
     const total = tw.lastValidValue + us.lastValidValue * rate;
-    el.textContent = `台美合計 ${formatCurrency(total)}（匯率 ${rate.toFixed(2)}）`;
-    el.hidden = false;
+    setValue('combinedTotal', formatCurrency(total), 'neutral');
+    if (rateEl) rateEl.textContent = `台幣計 · 匯率 ${rate.toFixed(2)}`;
 }
 
 function renderWarnings(anomalies, formatter) {
@@ -1130,7 +1142,11 @@ function renderGoal(netProfit, formatter, isUSPage) {
     }
     const pct = (netProfit / goal) * 100;
     fill.style.width = `${Math.max(0, Math.min(pct, 100))}%`;
-    text.textContent = `年度目標 ${formatter(goal)} · 已達成 ${pct.toFixed(1)}%`;
+    text.textContent = '';
+    const goalAmount = document.createElement('span');
+    goalAmount.className = 'num';
+    goalAmount.textContent = formatter(goal);
+    text.append('年度目標 ', goalAmount, ` · 已達成 ${pct.toFixed(1)}%`);
     block.hidden = false;
 }
 
@@ -1143,9 +1159,41 @@ function toneOf(value) {
 function setValue(elementId, text, tone) {
     const el = document.getElementById(elementId);
     if (!el) return;
-    el.textContent = text;
     el.classList.remove('gain', 'loss', 'neutral', 'muted');
     el.classList.add(tone);
+    if ('flip' in el.dataset) {
+        flipTo(el, text);
+    } else {
+        el.textContent = text;
+    }
+}
+
+/**
+ * 看板翻牌：只有和上一次不同的位數會翻上來，逐位錯開一點時間
+ * （系統設定減少動態時，CSS 會把動畫縮成瞬間）
+ */
+function flipTo(el, text) {
+    const prev = el.dataset.value || '';
+    el.dataset.value = text;
+    el.setAttribute('aria-label', text);
+    if (prev === text) return;
+    if (prev === '' || text === '--' || prev === '--') {
+        el.textContent = text;
+        return;
+    }
+    el.textContent = '';
+    const offset = text.length - prev.length; // 右對齊比較，位數變動時也只翻變了的那幾位
+    let order = 0;
+    [...text].forEach((ch, i) => {
+        const span = document.createElement('span');
+        span.textContent = ch;
+        span.setAttribute('aria-hidden', 'true');
+        if (prev[i - offset] !== ch) {
+            span.className = 'flip-char';
+            span.style.setProperty('--i', String(order++));
+        }
+        el.appendChild(span);
+    });
 }
 
 function formatAxisValue(value) {
@@ -1156,7 +1204,25 @@ function formatAxisValue(value) {
     return value;
 }
 
-const AXIS_TICK = { color: '#94a3b8', font: { size: 10 } };
+const AXIS_TICK = { color: '#8f8d83', font: { size: 10, family: "'Martian Mono', monospace" } };
+const GRID_COLOR = 'rgba(237, 235, 227, 0.07)';
+const COST_COLOR = 'rgba(185, 182, 170, 0.7)';
+const TOOLTIP_STYLE = {
+    backgroundColor: '#0d0e0b',
+    borderColor: '#2e2f29',
+    borderWidth: 1,
+    titleColor: '#d9a441',
+    bodyColor: '#edebe3',
+    footerColor: '#b9b6aa',
+    padding: 10,
+    cornerRadius: 0
+};
+
+function seriesColor(alpha = 1) {
+    const hex = getComputedStyle(document.body).getPropertyValue('--series').trim() || '#d9a441';
+    const n = parseInt(hex.slice(1), 16);
+    return `rgba(${(n >> 16) & 255}, ${(n >> 8) & 255}, ${n & 255}, ${alpha})`;
+}
 
 /**
  * 股息月曆：每月一根總額長條，點擊／滑過時列出各檔明細
@@ -1186,8 +1252,6 @@ function renderDividendChart(labels, stockDividends, formatter, isUSPage, totalC
     if (container) container.classList.toggle('is-empty', yearTotal === 0);
     if (yearTotal === 0) return;
 
-    const accent = isUSPage ? '#a78bfa' : '#38bdf8';
-
     divChart = new Chart(ctx, {
         type: 'bar',
         data: {
@@ -1195,9 +1259,9 @@ function renderDividendChart(labels, stockDividends, formatter, isUSPage, totalC
             datasets: [{
                 label: '股息',
                 data: monthlyTotals,
-                backgroundColor: isUSPage ? 'rgba(167, 139, 250, 0.75)' : 'rgba(56, 189, 248, 0.75)',
-                hoverBackgroundColor: accent,
-                borderRadius: 6,
+                backgroundColor: seriesColor(0.8),
+                hoverBackgroundColor: seriesColor(1),
+                borderRadius: 0,
                 maxBarThickness: 28
             }]
         },
@@ -1208,7 +1272,7 @@ function renderDividendChart(labels, stockDividends, formatter, isUSPage, totalC
             plugins: {
                 legend: { display: false },
                 tooltip: {
-                    backgroundColor: 'rgba(15, 23, 42, 0.95)',
+                    ...TOOLTIP_STYLE,
                     filter: (item) => item.raw > 0,
                     callbacks: {
                         label: (context) => entries
@@ -1220,18 +1284,18 @@ function renderDividendChart(labels, stockDividends, formatter, isUSPage, totalC
                 },
                 datalabels: {
                     display: (context) => !state.privacy && context.dataset.data[context.dataIndex] > 0,
-                    color: '#cbd5e1',
+                    color: '#b9b6aa',
                     anchor: 'end',
                     align: 'end',
                     offset: 2,
-                    font: { size: 10, weight: '600' },
+                    font: { size: 10, weight: '500', family: "'Martian Mono', monospace" },
                     formatter: (value) => (value >= 1000 ? `${(value / 1000).toFixed(value >= 10000 ? 0 : 1)}k` : Math.round(value))
                 }
             },
             scales: {
                 y: {
                     beginAtZero: true,
-                    grid: { color: 'rgba(255, 255, 255, 0.06)' },
+                    grid: { color: GRID_COLOR },
                     ticks: { ...AXIS_TICK, maxTicksLimit: 5, callback: formatAxisValue }
                 },
                 x: {
@@ -1252,10 +1316,7 @@ function renderChart(labels, data, costData, isUSPage, anomalyMonths = []) {
     const ctx = canvas.getContext('2d');
     if (myChart) myChart.destroy();
 
-    const accent = isUSPage ? '#a78bfa' : '#38bdf8';
-    const gradient = ctx.createLinearGradient(0, 0, 0, 260);
-    gradient.addColorStop(0, isUSPage ? 'rgba(167, 139, 250, 0.35)' : 'rgba(56, 189, 248, 0.35)');
-    gradient.addColorStop(1, 'rgba(56, 189, 248, 0.0)');
+    const accent = seriesColor(1);
 
     const formatter = isUSPage ? formatUSD : formatCurrency;
     const hasCost = costData.some((v) => v !== null);
@@ -1264,25 +1325,26 @@ function renderChart(labels, data, costData, isUSPage, anomalyMonths = []) {
         label: '總現值',
         data,
         borderColor: accent,
-        backgroundColor: gradient,
-        borderWidth: 2.5,
-        pointBackgroundColor: anomalyMonths.map((bad) => (bad ? '#fbbf24' : '#fff')),
-        pointBorderColor: anomalyMonths.map((bad) => (bad ? '#fbbf24' : accent)),
+        backgroundColor: seriesColor(0.1),
+        borderWidth: 2,
+        pointBackgroundColor: anomalyMonths.map((bad) => (bad ? '#121310' : accent)),
+        pointBorderColor: anomalyMonths.map((bad) => (bad ? '#d9a441' : accent)),
+        pointBorderWidth: anomalyMonths.map((bad) => (bad ? 2.5 : 0)),
         pointRadius: anomalyMonths.map((bad) => (bad ? 6 : 3)),
         fill: true,
-        tension: 0.35
+        cubicInterpolationMode: 'monotone'
     }];
 
     if (hasCost) {
         datasets.push({
             label: '投入成本',
             data: costData,
-            borderColor: 'rgba(148, 163, 184, 0.8)',
+            borderColor: COST_COLOR,
             borderDash: [5, 4],
             borderWidth: 1.5,
             pointRadius: 0,
             fill: false,
-            tension: 0.35,
+            cubicInterpolationMode: 'monotone',
             spanGaps: true
         });
     }
@@ -1297,13 +1359,13 @@ function renderChart(labels, data, costData, isUSPage, anomalyMonths = []) {
                 legend: {
                     display: hasCost,
                     position: 'bottom',
-                    labels: { color: '#94a3b8', boxWidth: 14, boxHeight: 2, padding: 14, font: { size: 11 } }
+                    labels: { color: '#8f8d83', boxWidth: 14, boxHeight: 2, padding: 14, font: { size: 11, family: "'Noto Sans TC', sans-serif" } }
                 },
                 datalabels: { display: false },
                 tooltip: {
                     mode: 'index',
                     intersect: false,
-                    backgroundColor: 'rgba(15, 23, 42, 0.95)',
+                    ...TOOLTIP_STYLE,
                     callbacks: {
                         label: (context) => `${context.dataset.label}  ${formatter(context.parsed.y)}`,
                         footer: (items) => {
@@ -1327,7 +1389,7 @@ function renderChart(labels, data, costData, isUSPage, anomalyMonths = []) {
                 },
                 y: {
                     beginAtZero: false,
-                    grid: { color: 'rgba(255, 255, 255, 0.06)' },
+                    grid: { color: GRID_COLOR },
                     ticks: { ...AXIS_TICK, maxTicksLimit: 5, callback: formatAxisValue }
                 }
             },
@@ -1431,10 +1493,6 @@ function clearUI() {
         divChart.destroy();
         divChart = null;
     }
-    if (allocationChart) {
-        allocationChart.destroy();
-        allocationChart = null;
-    }
 
     const trendEl = document.getElementById('assetTrend');
     if (trendEl) {
@@ -1467,7 +1525,8 @@ function formatUSD(num) {
     }).format(num);
 }
 
-const PALETTE = ['#38bdf8', '#a78bfa', '#f472b6', '#fbbf24', '#34d399', '#fb923c', '#60a5fa', '#e879f9', '#94a3b8', '#2dd4bf'];
+// 持股配色：避開紅綠（留給漲跌），用看板上沉穩的幾個色
+const PALETTE = ['#d9a441', '#cfcbbe', '#6fa8a0', '#7f9cc4', '#b5785c', '#97a05e', '#9d84ad', '#77756d', '#c2b280', '#5f8f8a'];
 
 function splitStockName(name) {
     const dashIdx = name.lastIndexOf('-');
@@ -1544,17 +1603,10 @@ function renderHoldings(stocks, isUSPage, formatter) {
         if (pct !== null) {
             const shareRow = document.createElement('div');
             shareRow.className = 'stock-share-row';
-            const bar = document.createElement('div');
-            bar.className = 'share-bar-bg';
-            const fill = document.createElement('div');
-            fill.className = 'share-bar-fill';
-            fill.style.width = `${pct}%`;
-            fill.style.background = color;
-            bar.appendChild(fill);
             const pctSpan = document.createElement('span');
             pctSpan.className = 'share-pct';
             pctSpan.textContent = `${pct.toFixed(1)}%`;
-            shareRow.append(bar, pctSpan);
+            shareRow.appendChild(pctSpan);
             valTd.appendChild(shareRow);
         }
 
@@ -1562,41 +1614,22 @@ function renderHoldings(stocks, isUSPage, formatter) {
         body.appendChild(tr);
     });
 
-    // 資產配置圓環圖
-    const canvas = document.getElementById('allocationChart');
+    // 資產配置：一條分段橫條，顏色對應清單左邊的方塊
+    const bar = document.getElementById('allocationBar');
+    const totalEl = document.getElementById('allocationTotal');
     const priced = items.filter((h) => valueOf(h));
-    if (!wrap || !canvas || priced.length === 0) return;
+    if (!wrap || !bar || priced.length === 0) return;
     wrap.hidden = false;
-    const centerTotal = document.getElementById('allocationTotal');
-    if (centerTotal) centerTotal.textContent = formatter(total);
-    if (allocationChart) allocationChart.destroy();
-    allocationChart = new Chart(canvas, {
-        type: 'doughnut',
-        data: {
-            labels: priced.map((h) => splitStockName(h.name).displayName),
-            datasets: [{
-                data: priced.map(valueOf),
-                backgroundColor: priced.map((h) => PALETTE[items.indexOf(h) % PALETTE.length]),
-                borderColor: 'rgba(15, 23, 42, 0.9)',
-                borderWidth: 2
-            }]
-        },
-        options: {
-            responsive: true,
-            maintainAspectRatio: false,
-            cutout: '68%',
-            plugins: {
-                legend: { display: false },
-                datalabels: { display: false },
-                tooltip: {
-                    backgroundColor: 'rgba(15, 23, 42, 0.95)',
-                    callbacks: {
-                        label: (context) => `${context.label}  ${((context.raw / total) * 100).toFixed(1)}%`
-                    }
-                }
-            }
-        }
+    if (totalEl) totalEl.textContent = formatter(total);
+    bar.innerHTML = '';
+    priced.forEach((h) => {
+        const seg = document.createElement('span');
+        seg.style.width = `${(valueOf(h) / total) * 100}%`;
+        seg.style.background = PALETTE[items.indexOf(h) % PALETTE.length];
+        seg.title = `${splitStockName(h.name).displayName} ${((valueOf(h) / total) * 100).toFixed(1)}%`;
+        bar.appendChild(seg);
     });
+    bar.setAttribute('aria-label', `持股配置：${priced.map((h) => `${splitStockName(h.name).displayName} ${((valueOf(h) / total) * 100).toFixed(1)}%`).join('、')}`);
 }
 
 /**
@@ -1630,16 +1663,14 @@ function renderLongTermChart() {
         longTermChart.destroy();
         longTermChart = null;
     }
+    const allTab = document.getElementById('trendTabAll');
+    if (allTab) allTab.hidden = yearsWithData < 2;
     if (yearsWithData < 2) {
-        card.hidden = true;
+        if (state.trendTab === 'all') setTrendTab('year');
         return;
     }
-    card.hidden = false;
 
-    const title = document.getElementById('longTermTitle');
-    if (title) title.textContent = isUS ? '歷年資產趨勢 (USD)' : '歷年資產趨勢 (TWD)';
-
-    const accent = isUS ? '#a78bfa' : '#38bdf8';
+    const accent = seriesColor(1);
     const formatter = isUS ? formatUSD : formatCurrency;
     longTermChart = new Chart(canvas, {
         type: 'line',
@@ -1650,7 +1681,7 @@ function renderLongTermChart() {
                     label: '總現值',
                     data: values,
                     borderColor: accent,
-                    backgroundColor: isUS ? 'rgba(167, 139, 250, 0.12)' : 'rgba(56, 189, 248, 0.12)',
+                    backgroundColor: seriesColor(0.1),
                     borderWidth: 2,
                     pointRadius: 0,
                     pointHoverRadius: 4,
@@ -1660,12 +1691,12 @@ function renderLongTermChart() {
                 {
                     label: '投入成本',
                     data: costs,
-                    borderColor: 'rgba(148, 163, 184, 0.8)',
+                    borderColor: COST_COLOR,
                     borderDash: [5, 4],
                     borderWidth: 1.5,
                     pointRadius: 0,
                     fill: false,
-                    tension: 0.3,
+                    cubicInterpolationMode: 'monotone',
                     spanGaps: true
                 }
             ]
@@ -1676,13 +1707,13 @@ function renderLongTermChart() {
             plugins: {
                 legend: {
                     position: 'bottom',
-                    labels: { color: '#94a3b8', boxWidth: 14, boxHeight: 2, padding: 14, font: { size: 11 } }
+                    labels: { color: '#8f8d83', boxWidth: 14, boxHeight: 2, padding: 14, font: { size: 11, family: "'Noto Sans TC', sans-serif" } }
                 },
                 datalabels: { display: false },
                 tooltip: {
                     mode: 'index',
                     intersect: false,
-                    backgroundColor: 'rgba(15, 23, 42, 0.95)',
+                    ...TOOLTIP_STYLE,
                     callbacks: {
                         title: (items) => `20${items[0].label.replace('/', ' 年 ')} 月`,
                         label: (context) => `${context.dataset.label}  ${formatter(context.parsed.y)}`
@@ -1695,7 +1726,7 @@ function renderLongTermChart() {
                     ticks: { ...AXIS_TICK, autoSkip: true, maxTicksLimit: 8, maxRotation: 0 }
                 },
                 y: {
-                    grid: { color: 'rgba(255, 255, 255, 0.06)' },
+                    grid: { color: GRID_COLOR },
                     ticks: { ...AXIS_TICK, maxTicksLimit: 5, callback: formatAxisValue }
                 }
             },
