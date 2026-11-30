@@ -1,4 +1,4 @@
-const CACHE_NAME = 'asset-stats-v5';
+const CACHE_NAME = 'asset-stats-v6';
 const ASSETS_TO_CACHE = [
     './',
     './index.html',
@@ -40,7 +40,7 @@ self.addEventListener('activate', (event) => {
     );
 });
 
-// 攔截請求：動態 CSV 走網路優先，靜態資源走 Stale-While-Revalidate
+// 攔截請求：CSV 與自家檔案走網路優先，外部 CDN 走 Stale-While-Revalidate
 self.addEventListener('fetch', (event) => {
     const url = new URL(event.request.url);
 
@@ -59,7 +59,23 @@ self.addEventListener('fetch', (event) => {
         return;
     }
 
-    // 靜態資源 -> Stale-While-Revalidate
+    // 自家檔案（頁面、程式、樣式）-> 網路優先，發佈新版後第一次開啟就是最新版；離線才用快取
+    if (url.origin === self.location.origin) {
+        event.respondWith(
+            fetch(event.request, { cache: 'no-cache' })
+                .then((networkResponse) => {
+                    if (networkResponse && networkResponse.status === 200 && event.request.method === 'GET') {
+                        const responseToCache = networkResponse.clone();
+                        caches.open(CACHE_NAME).then((cache) => cache.put(event.request, responseToCache));
+                    }
+                    return networkResponse;
+                })
+                .catch(() => caches.match(event.request, { ignoreSearch: true }))
+        );
+        return;
+    }
+
+    // 外部 CDN（已固定版本號）-> Stale-While-Revalidate
     event.respondWith(
         caches.match(event.request).then((cachedResponse) => {
             const fetchPromise = fetch(event.request)
