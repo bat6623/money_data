@@ -956,3 +956,154 @@ html {
         order: 3;
     }
 }
+
+/* 私人連線設定 */
+.connect-panel {
+    margin-bottom: 20px;
+}
+
+.connect-title {
+    font-size: 1rem;
+    font-weight: 600;
+}
+
+.connect-status {
+    font-size: 0.84rem;
+    color: var(--text-secondary);
+    margin-bottom: 6px;
+}
+
+.connect-status.is-on {
+    color: #34d399;
+}
+
+.connect-status.is-error {
+    color: #fbbf24;
+}
+
+.connect-form {
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+}
+
+.field {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    font-size: 0.8rem;
+    color: var(--text-secondary);
+}
+
+.field input {
+    min-height: 42px;
+    padding: 8px 12px;
+    border-radius: 10px;
+    border: 1px solid var(--glass-border);
+    background: rgba(15, 23, 42, 0.6);
+    color: var(--text-primary);
+    font-family: var(--font-main);
+    font-size: 0.9rem;
+}
+
+.field input::placeholder {
+    color: rgba(148, 163, 184, 0.75);
+}
+
+.connect-actions {
+    display: flex;
+    gap: 10px;
+    flex-wrap: wrap;
+}
+
+.btn-primary,
+.btn-ghost,
+.text-btn {
+    font-family: var(--font-main);
+    cursor: pointer;
+    transition: background 0.2s ease, opacity 0.2s ease;
+}
+
+.btn-primary {
+    min-height: 40px;
+    padding: 8px 20px;
+    border: none;
+    border-radius: 10px;
+    background: var(--accent-color);
+    color: #0f172a;
+    font-weight: 600;
+    font-size: 0.88rem;
+}
+
+.btn-primary:hover {
+    opacity: 0.9;
+}
+
+.btn-primary:active {
+    opacity: 0.8;
+}
+
+.btn-primary:disabled {
+    opacity: 0.5;
+    cursor: wait;
+}
+
+.btn-ghost {
+    min-height: 40px;
+    padding: 8px 16px;
+    border-radius: 10px;
+    border: 1px solid var(--glass-border);
+    background: transparent;
+    color: var(--text-primary);
+    font-size: 0.88rem;
+}
+
+.btn-ghost:hover {
+    background: rgba(255, 255, 255, 0.08);
+}
+
+.text-btn {
+    border: none;
+    background: none;
+    color: var(--text-secondary);
+    font-size: 0.8rem;
+    padding: 6px 4px;
+}
+
+.text-btn:hover {
+    color: var(--text-primary);
+}
+
+.field input:focus-visible {
+    outline: 2px solid var(--accent-color);
+    outline-offset: 1px;
+}
+
+/* 手機：頁首四顆按鈕時，標題與切換按鈕不換行 */
+.market-btn {
+    white-space: nowrap;
+}
+
+.header-content {
+    min-width: 0;
+}
+
+@media (max-width: 420px) {
+    .header-actions {
+        gap: 6px;
+    }
+
+    .icon-btn {
+        width: 36px;
+        height: 36px;
+        border-radius: 10px;
+        font-size: 1rem;
+    }
+
+    .header-content h1 {
+        font-size: clamp(1.15rem, 6vw, 1.4rem);
+        white-space: nowrap;
+        overflow: hidden;
+        text-overflow: ellipsis;
+    }
+}

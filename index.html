@@ -51,6 +51,9 @@
                 </div>
             </div>
             <div class="header-actions">
+                <button type="button" class="icon-btn" id="connectBtn" title="私人連線" aria-label="私人連線" aria-controls="connectPanel">
+                    <i class="ri-lock-unlock-line"></i>
+                </button>
                 <button type="button" class="icon-btn" id="privacyBtn" title="隱藏金額" aria-label="隱藏金額" aria-pressed="false">
                     <i class="ri-eye-line"></i>
                 </button>
@@ -62,6 +65,30 @@
                 </button>
             </div>
         </header>
+
+        <!-- 私人連線設定 -->
+        <section class="card glass-panel connect-panel" id="connectPanel" aria-labelledby="connectTitle" hidden>
+            <div class="section-header-row">
+                <h3 id="connectTitle" class="connect-title">私人連線</h3>
+                <button type="button" class="text-btn" id="connectClose">收起</button>
+            </div>
+            <p class="connect-status" id="connectStatus" role="status">目前讀取公開資料</p>
+            <p class="section-hint">從你的私人試算表讀資料，試算表不用發佈。網址和密碼只存在這台裝置，換手機或電腦要再輸入一次。</p>
+            <form class="connect-form" id="connectForm" novalidate>
+                <label class="field">
+                    <span>Apps Script 網址</span>
+                    <input type="url" id="connectUrl" placeholder="https://script.google.com/macros/s/…/exec" autocomplete="off" spellcheck="false" inputmode="url">
+                </label>
+                <label class="field">
+                    <span>密碼</span>
+                    <input type="password" id="connectKey" autocomplete="off" spellcheck="false">
+                </label>
+                <div class="connect-actions">
+                    <button type="submit" class="btn-primary" id="connectSave">連線</button>
+                    <button type="button" class="btn-ghost" id="connectClear" hidden>改回公開資料</button>
+                </div>
+            </form>
+        </section>
 
         <main class="dashboard" id="dashboardMain">
             <div class="dashboard-left">

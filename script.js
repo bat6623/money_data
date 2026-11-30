@@ -1,14 +1,16 @@
 const BASE_URL = 'https://docs.google.com/spreadsheets/d/e/2PACX-1vSL_mRAf-5YAR9vnzSkhOYhhY1eXsq-E-QAoHi1Gapdektd0gdAjJnAoG_6pIa5HA/pub?output=csv';
 
 // 預設年度工作表；試算表「設定」分頁讀得到時會以它為準（新增年度不必改程式）
-let SHEET_GIDS = {
+const DEFAULT_SHEET_GIDS = {
     '2026': '1909984551',
     '2025': '2051125391',
     '2024': '893886517'
 };
+let SHEET_GIDS = { ...DEFAULT_SHEET_GIDS };
 const SETTINGS_GID = '101'; // 「設定」分頁：年度、工作表編號、年度目標
 const LIVE_GID = '100'; // 「即時持股」分頁：現價 × 股數
 const PRIVACY_KEY = 'asset_stats_privacy';
+const PRIVATE_SOURCE_KEY = 'asset_stats_private_source'; // { url, key }，只存在這台裝置
 const ANOMALY_THRESHOLD = 0.5; // 與前後月份差超過 50% 視為疑似填錯
 const MASK = '••••';
 
@@ -34,6 +36,7 @@ const state = {
     isAnimating: false,
     requestId: 0,
     privacy: false,
+    userPickedYear: false, // 使用者自己選過年度後，不再自動跳到最新有資料的年度
     goals: {} // { [year]: { tw: number, us: number } }
 };
 
@@ -64,10 +67,159 @@ document.addEventListener('DOMContentLoaded', () => {
  * 先讀「設定」分頁（年度清單與目標），再載入資料；即時持股平行讀取
  */
 async function boot(forceRefresh) {
+    syncConnectUI();
+    // 切換資料來源時，先清掉上一個來源留下的年度、目標與即時持股
+    SHEET_GIDS = { ...DEFAULT_SHEET_GIDS };
+    state.goals = {};
+    liveData = null;
     await loadSettings();
     initYearSelect(state.year);
     loadLive().then(() => renderCurrentView(false));
     await loadAllAndRender(forceRefresh);
+
+    // 新年度剛建立還沒填資料時，預設顯示最新「有資料」的年度
+    const dataYear = latestDataYear();
+    if (!state.userPickedYear && dataYear && dataYear !== state.year) {
+        state.year = dataYear;
+        const yearSelect = document.getElementById('yearSelect');
+        if (yearSelect) yearSelect.value = dataYear;
+        renderCurrentView(false);
+        renderAnnualRealizedSummary();
+    }
+}
+
+/** 已載入的年度中，最新一個有總現值資料的年度 */
+function latestDataYear() {
+    return getSortedYears().find((year) => {
+        const mem = memoryCache.get(year);
+        return mem && (parseSheetForMarket(mem.rows, false).hasData || parseSheetForMarket(mem.rows, true).hasData);
+    }) || null;
+}
+
+/* ---------- 資料來源：私人（Apps Script）或公開（發佈的 CSV） ---------- */
+
+function getPrivateSource() {
+    try {
+        const raw = localStorage.getItem(PRIVATE_SOURCE_KEY);
+        const cfg = raw ? JSON.parse(raw) : null;
+        return cfg && cfg.url && cfg.key ? cfg : null;
+    } catch (err) {
+        return null;
+    }
+}
+
+async function fetchPrivateSheets(cfg, gids) {
+    // text/plain 屬於簡單請求，瀏覽器不會先送預檢；密碼放在內文，不放網址
+    const res = await fetch(cfg.url, {
+        method: 'POST',
+        headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+        body: JSON.stringify({ key: cfg.key, gids: gids.map(String) })
+    });
+    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    const data = await res.json();
+    if (data.error) throw new Error(data.error);
+    return data.sheets || {};
+}
+
+async function fetchRows(gid) {
+    const cfg = getPrivateSource();
+    if (cfg) {
+        const sheets = await fetchPrivateSheets(cfg, [gid]);
+        if (!sheets[String(gid)]) throw new Error('not_found');
+        return sheets[String(gid)];
+    }
+    return fetchCsv(gid);
+}
+
+function cacheKey(year) {
+    return CACHE_KEY_PREFIX + (getPrivateSource() ? 'private_' : '') + year;
+}
+
+function describeError(err) {
+    const msg = String((err && err.message) || err);
+    if (msg.includes('unauthorized')) return '密碼不對';
+    if (msg.includes('not_found')) return '試算表裡找不到這個分頁';
+    if (msg.includes('Failed to fetch') || msg.includes('NetworkError') || msg.includes('HTTP')) return '網址不對或網路斷線';
+    return '讀取失敗';
+}
+
+/* ---------- 私人連線設定 ---------- */
+
+function syncConnectUI(errorText) {
+    const btn = document.getElementById('connectBtn');
+    const status = document.getElementById('connectStatus');
+    const clearBtn = document.getElementById('connectClear');
+    const cfg = getPrivateSource();
+    if (btn) {
+        btn.innerHTML = cfg ? '<i class="ri-lock-line"></i>' : '<i class="ri-lock-unlock-line"></i>';
+        btn.title = cfg ? '私人連線：已連線' : '私人連線：未設定';
+        btn.setAttribute('aria-label', btn.title);
+    }
+    if (clearBtn) clearBtn.hidden = !cfg;
+    if (status) {
+        status.className = `connect-status ${errorText ? 'is-error' : cfg ? 'is-on' : ''}`;
+        status.textContent = errorText || (cfg ? '已連線私人試算表' : '目前讀取公開資料');
+    }
+}
+
+function toggleConnectPanel(forceOpen) {
+    const panel = document.getElementById('connectPanel');
+    if (!panel) return;
+    const open = forceOpen === undefined ? panel.hidden : forceOpen;
+    panel.hidden = !open;
+    if (open) {
+        const cfg = getPrivateSource();
+        const urlInput = document.getElementById('connectUrl');
+        if (urlInput && cfg && !urlInput.value) urlInput.value = cfg.url;
+        (urlInput && !urlInput.value ? urlInput : document.getElementById('connectKey'))?.focus();
+    }
+}
+
+async function saveConnection(event) {
+    event.preventDefault();
+    const urlInput = document.getElementById('connectUrl');
+    const keyInput = document.getElementById('connectKey');
+    const saveBtn = document.getElementById('connectSave');
+    const url = urlInput.value.trim();
+    const key = keyInput.value.trim();
+
+    if (!/^https:\/\/script\.google\.com\/macros\/s\/[^/]+\/exec$/.test(url)) {
+        syncConnectUI('網址格式不對：應該是 https://script.google.com/macros/s/…/exec');
+        return;
+    }
+    if (!key) {
+        syncConnectUI('請輸入密碼');
+        return;
+    }
+
+    saveBtn.disabled = true;
+    saveBtn.textContent = '連線中…';
+    try {
+        await fetchPrivateSheets({ url, key }, [SETTINGS_GID]);
+        localStorage.setItem(PRIVATE_SOURCE_KEY, JSON.stringify({ url, key }));
+        keyInput.value = '';
+        clearAllDataCache();
+        syncConnectUI();
+        toggleConnectPanel(false);
+        boot(true);
+    } catch (err) {
+        syncConnectUI(`連不上：${describeError(err)}`);
+    } finally {
+        saveBtn.disabled = false;
+        saveBtn.textContent = '連線';
+    }
+}
+
+function clearConnection() {
+    try {
+        localStorage.removeItem(PRIVATE_SOURCE_KEY);
+    } catch (err) {
+        // 存不了就算了，下次重新整理仍會讀到舊設定
+    }
+    clearAllDataCache();
+    syncConnectUI();
+    toggleConnectPanel(false);
+    boot(true);
 }
 
 function fetchCsv(gid) {
@@ -82,7 +234,7 @@ function fetchCsv(gid) {
 
 async function loadSettings() {
     try {
-        const rows = await fetchCsv(SETTINGS_GID);
+        const rows = await fetchRows(SETTINGS_GID);
         const headerIdx = rows.findIndex((r) => Array.isArray(r) && r.includes('年度') && r.includes('工作表編號'));
         if (headerIdx === -1) return;
         const header = rows[headerIdx];
@@ -115,7 +267,7 @@ async function loadSettings() {
 
 async function loadLive() {
     try {
-        const rows = await fetchCsv(LIVE_GID);
+        const rows = await fetchRows(LIVE_GID);
         const headerIdx = rows.findIndex((r) => Array.isArray(r) && r.includes('名稱') && r.includes('股數'));
         if (headerIdx === -1) return;
         const header = rows[headerIdx];
@@ -235,9 +387,19 @@ function bindEvents() {
         privacyBtn.addEventListener('click', togglePrivacy);
     }
 
+    const connectBtn = document.getElementById('connectBtn');
+    const connectForm = document.getElementById('connectForm');
+    const connectClear = document.getElementById('connectClear');
+    const connectClose = document.getElementById('connectClose');
+    if (connectBtn) connectBtn.addEventListener('click', () => toggleConnectPanel());
+    if (connectForm) connectForm.addEventListener('submit', saveConnection);
+    if (connectClear) connectClear.addEventListener('click', clearConnection);
+    if (connectClose) connectClose.addEventListener('click', () => toggleConnectPanel(false));
+
     if (yearSelect) {
         yearSelect.addEventListener('change', (e) => {
             state.year = e.target.value;
+            state.userPickedYear = true;
             renderCurrentView(false);
         });
     }
@@ -372,6 +534,7 @@ function changeYearByDirection(direction) {
     setTimeout(() => {
         yearSelect.selectedIndex = newIndex;
         state.year = yearSelect.value;
+        state.userPickedYear = true;
         renderCurrentView(false);
 
         dashboard.classList.remove(exitClass);
@@ -440,7 +603,7 @@ async function getYearRows(year, forceRefresh = false) {
 
         // 2. 檢查 sessionStorage 快取
         try {
-            const raw = sessionStorage.getItem(CACHE_KEY_PREFIX + year);
+            const raw = sessionStorage.getItem(cacheKey(year));
             if (raw) {
                 const parsed = JSON.parse(raw);
                 if (parsed && Array.isArray(parsed.rows) && Date.now() - parsed.fetchedAt < CACHE_TTL_MS) {
@@ -459,27 +622,16 @@ async function getYearRows(year, forceRefresh = false) {
     }
 
     const gid = SHEET_GIDS[year];
-    const url = `${BASE_URL}&gid=${gid}&t=${Date.now()}`;
 
-    const fetchPromise = new Promise((resolve, reject) => {
-        Papa.parse(url, {
-            download: true,
-            complete: (results) => {
-                const now = Date.now();
-                const rows = results.data || [];
-                memoryCache.set(year, { rows, fetchedAt: now });
-                try {
-                    sessionStorage.setItem(
-                        CACHE_KEY_PREFIX + year,
-                        JSON.stringify({ rows, fetchedAt: now })
-                    );
-                } catch (err) {
-                    console.warn('寫入 sessionStorage 失敗（可能超出容量）:', err);
-                }
-                resolve({ rows, source: 'network', fetchedAt: now });
-            },
-            error: (err) => reject(err)
-        });
+    const fetchPromise = fetchRows(gid).then((rows) => {
+        const now = Date.now();
+        memoryCache.set(year, { rows, fetchedAt: now });
+        try {
+            sessionStorage.setItem(cacheKey(year), JSON.stringify({ rows, fetchedAt: now }));
+        } catch (err) {
+            console.warn('寫入 sessionStorage 失敗（可能超出容量）:', err);
+        }
+        return { rows, source: 'network', fetchedAt: now };
     }).finally(() => {
         inflightFetches.delete(year);
     });
@@ -543,10 +695,17 @@ async function renderCurrentView(forceRefresh = false) {
         }
     } catch (err) {
         if (reqId !== state.requestId) return;
-        console.error('Error fetching CSV:', err);
+        console.error('讀取資料失敗:', err);
         clearUI();
         if (statusEl) statusEl.textContent = '讀取失敗';
-        if (cacheStatusEl) cacheStatusEl.textContent = '請檢查網路連線';
+        if (getPrivateSource()) {
+            const reason = describeError(err);
+            if (cacheStatusEl) cacheStatusEl.textContent = `私人連線：${reason}`;
+            syncConnectUI(`連不上：${reason}`);
+            toggleConnectPanel(true);
+        } else if (cacheStatusEl) {
+            cacheStatusEl.textContent = '請檢查網路連線';
+        }
     }
 }
 
@@ -612,6 +771,7 @@ function renderAnnualRealizedSummary() {
         itemBtn.addEventListener('click', () => {
             if (state.year === year) return;
             state.year = year;
+            state.userPickedYear = true;
             const yearSelect = document.getElementById('yearSelect');
             if (yearSelect) yearSelect.value = year;
             renderCurrentView(false);
@@ -1325,7 +1485,7 @@ function renderHoldings(stocks, isUSPage, formatter) {
     const countBadge = document.getElementById('stockCountBadge');
     const body = document.getElementById('stockListBody');
     const market = isUSPage ? 'us' : 'tw';
-    const isLatestYear = state.year === getSortedYears()[0];
+    const isLatestYear = state.year === (latestDataYear() || getSortedYears()[0]);
     const items = liveData && isLatestYear
         ? liveData.holdings.filter((h) => h.market === market && h.shares > 0)
         : [];

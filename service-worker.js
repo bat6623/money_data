@@ -1,4 +1,4 @@
-const CACHE_NAME = 'asset-stats-v7';
+const CACHE_NAME = 'asset-stats-v8';
 const ASSETS_TO_CACHE = [
     './',
     './index.html',
@@ -46,6 +46,11 @@ self.addEventListener('fetch', (event) => {
 
     // 忽略非 HTTP(S) 協定（例如瀏覽器擴充功能）
     if (!url.protocol.startsWith('http')) {
+        return;
+    }
+
+    // 私人連線（Apps Script）與其他非 GET 請求一律直接走網路，不經過快取
+    if (event.request.method !== 'GET' || url.hostname.endsWith('script.google.com') || url.hostname.endsWith('googleusercontent.com')) {
         return;
     }
 
