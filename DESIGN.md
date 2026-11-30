@@ -2,11 +2,6 @@
 name: 資產統計看板
 description: 號子行情看板語言的個人台股／美股資產總覽
 colors:
-  glass-bg: "rgba(255, 255, 255, 0.045)"
-  glass-bg-strong: "rgba(255, 255, 255, 0.07)"
-  glass-active: "rgba(255, 255, 255, 0.1)"
-  glass-border: "rgba(255, 255, 255, 0.09)"
-  glass-highlight: "rgba(255, 255, 255, 0.07)"
   ink-0: "#0d0e0b"
   ink-1: "#121310"
   ink-2: "#191a16"
@@ -99,23 +94,20 @@ rounded:
   none: "0px"
   bar: "2px"
   chip: "3px"
-  pill: "7px"
-  control: "10px"
-  card: "18px"
+  control: "6px"
 spacing:
   rule: "1px"
   gap: "12px"
-  board-gap: "10px"
-  cell: "14px 16px 16px"
-  panel: "16px"
+  cell: "12px 14px 14px"
+  panel: "14px"
   gutter-mobile: "16px"
   gutter-tablet: "24px"
 components:
   board-cell:
-    backgroundColor: "{colors.glass-bg}"
+    backgroundColor: "{colors.ink-2}"
     textColor: "{colors.chalk}"
-    rounded: "{rounded.card}"
-    padding: "14px 16px 16px"
+    rounded: "{rounded.none}"
+    padding: "12px 14px 14px"
   cell-label:
     textColor: "{colors.goose}"
     typography: "{typography.label}"
@@ -174,8 +166,8 @@ components:
   warning:
     backgroundColor: "{colors.goose-dim}"
     textColor: "{colors.chalk}"
-    rounded: "{rounded.card}"
-    padding: "12px 16px"
+    rounded: "{rounded.none}"
+    padding: "12px 14px"
 ---
 
 # Design System: 資產統計看板
@@ -184,17 +176,17 @@ components:
 
 **Creative North Star: "號子行情看板"**
 
-整個畫面是一面台灣券商號子裡的行情看板，做成深色毛玻璃：暖黑石墨底上有幾片淡淡的鵝黃與鋼藍光暈，每一格是半透明毛玻璃卡片，數字用粉筆白的等寬看板字，標籤用鵝黃色。今年實際賺多少是看板上最大的一格，其他格都為它服務。
+整個畫面是一面台灣券商號子裡的行情看板：暖黑石墨底，1px 格線把版面切成一格一格，數字用粉筆白的等寬看板字，標籤用鵝黃色。今年實際賺多少是看板上最大的一格，其他格都為它服務。
 
-使用情境是月底在家記完帳的晚上，打開來核對數字，所以選了暗色底，而且只有暗色一套，沒有亮色模式。資訊直接攤開；玻璃是唯一的材質，光暈只在背景、不放在內容上。唯一的動態「表演」是數字換值時逐位翻牌。
+使用情境是月底在家記完帳的晚上，打開來核對數字，所以選了暗色底，而且只有暗色一套，沒有亮色模式。密度偏高、資訊直接攤開，不靠裝飾：沒有玻璃、沒有漸層、沒有圓角卡片、沒有陰影。唯一的「表演」是數字換值時逐位翻牌。
 
-拒絕的預設：每張卡片一樣大、一樣重要的儀表板。玻璃卡片的大小仍照重要性排：總資產、今年賺多少最大。
+拒絕的預設：一張張圓角玻璃卡片平均排列的儀表板。
 
 **Key Characteristics:**
 - 一條固定的暖灰階（ink-0 到 ink-7 加 chalk），沒有臨時灰色。
 - 鵝黃色是看板的標籤與狀態色；紅漲綠跌只出現在會漲跌的數字上。
 - 所有數字用 Martian Mono 等寬數字，中文介面用 Noto Sans TC。
-- 看板與下方區塊都是分開的毛玻璃卡片：半透明底、背景模糊、1px 亮邊、上緣高光、柔和陰影，卡片之間留 10–12px。
+- 看板與下方所有區塊共用同一個 1px 格線框，格與格之間沒有空隙、沒有圓角。
 - 簽名動作：數字翻牌，只翻有變的那幾位。
 
 ## Colors
@@ -218,8 +210,7 @@ components:
 - **墨 1** (ink-1)：頁面底色、輸入框底色。
 - **墨 2** (ink-2)：看板格與區塊的底色。
 - **墨 3** (ink-3)：懸停、選中項的底色。
-- **墨 4** (ink-4)：進度條與比例條的底軌。
-- **玻璃** (glass-bg、glass-bg-strong、glass-active、glass-border、glass-highlight)：全部是白色取透明度，疊在深色底上。glass-bg 是卡片底，glass-bg-strong 是年度選單與懸停，glass-active 是分段按鈕的選中塊，glass-border 是卡片與表格分隔線，glass-highlight 是卡片上緣的內高光。
+- **墨 4** (ink-4)：1px 格線、表格分隔線、控制項外框。
 - **墨 5** (ink-5)：強調格線、選中年度列的內框、輸入框提示字、停用按鈕底。
 - **墨 6** (ink-6)：次要文字、說明、未選中分頁、座標軸文字。
 - **墨 7** (ink-7)：一般文字。
@@ -258,37 +249,37 @@ components:
 
 一整塊看板＋下方同框的區塊，最大寬度 1180px，左右邊距手機 16px、768px 以上 24px。
 
-- **看板**：格子之間 10px 間距，每格是一張毛玻璃卡片。
+- **看板格線**：容器底色是 ink-4、`gap: 1px`、外框 1px ink-4，每格填 ink-2，所以格線就是露出來的底色。
 - **手機（< 768px）**：大格滿寬，下面 2×2 四格；375×812 不捲動就能看到整塊看板。頁首分兩列（標題＋圖示按鈕／年度＋市場切換）。
 - **平板（768–1023px）**：大格仍滿寬，四個小格排成一列；頁首合成一列。
 - **桌機（≥ 1024px）**：大格在左、跨兩列（欄寬 2fr），右側兩欄各兩格。下方區塊分兩欄（1.25fr / 1fr）。
-- **下方區塊**：疑似填錯提示、趨勢、股息、持股、各年度都是毛玻璃卡片，彼此間距 12px。
+- **下方區塊**：疑似填錯提示、趨勢、股息、持股、各年度都接在看板下緣，`border-top: none` 讓它們和看板共用同一個框。
 
 ### Named Rules
-**The One Material Rule.** 所有內容容器都用同一種毛玻璃（`.cell`／`.panel`／`.warning` 共用規則），不混用實色卡片。新區塊直接套用這組玻璃規則。
+**The One Frame Rule.** 看板與下方所有區塊是同一個 1px 格線框，中間沒有空隙、沒有分開的卡片。新區塊要接進這個框，而不是另外漂一張卡片。
 
-**The Glow Behind Rule.** 光暈只畫在 `body::before` 的固定背景層，玻璃卡片才有東西可以透；內容本身不發光、不加霓虹邊。
+**The Ruled Container Rule.** 格線容器（看板、`.columns`）本身不留內距，內距放在每一格裡。偵測工具對 `.columns` 回報的「內距過小」是預期中的例外。
 
 ## Elevation & Depth
 
-三層深度：背景光暈 → 毛玻璃卡片 → 卡片上的文字與控制項。卡片陰影 `0 10px 30px rgba(0,0,0,0.28)`（有位移、柔和模糊），加上 `inset 0 1px 0` glass-highlight 的上緣高光；背景模糊 22px、飽和度 140%。不支援背景模糊的瀏覽器改用不透明的 `rgba(30,31,27,0.94)` 底，維持文字對比。
+完全平面。沒有任何陰影，深度只靠灰階層次（ink-1 頁面 → ink-2 格子 → ink-3 懸停）和 1px 格線表達。唯一的 box-shadow 是選中年度列的 1px 內框（`inset 0 0 0 1px` ink-5），那是框線，不是陰影。
 
 ### Named Rules
-**The Soft Depth Rule.** 陰影只有卡片那一組；卡片上的反光是 150° 由白 7% 到透明的極淡漸層，不另外加彩色漸層或發光。
+**The Flat Board Rule.** 不加陰影、不加漸層、不加模糊。要分層就換一階灰或畫一條 1px 線。
 
 ## Shapes
 
-玻璃卡片用大圓角，控制項用中圓角。
+直角是規則，圓角只屬於可以操作的東西。
 
-- 看板格、區塊、提示條：18px（`--radius-card`）。
-- 控制項（按鈕、年度選單、分頁、市場切換、輸入框）：10px（`--radius`）；分段按鈕內的選中塊 7px（`--radius-pill`）。
+- 看板格、區塊、提示條：0 圓角。
+- 控制項（按鈕、年度選單、分頁、市場切換、輸入框）：6px（`--radius`）。
 - 小標（漲跌小標、徽章）：3px。
 - 細條（目標進度、持股配置條）：2px；圖例色點 1px。
 
 ## Components
 
 ### Buttons
-- **Shape:** 圓角 10px，高 40px。
+- **Shape:** 圓角 6px，高 40px。
 - **Primary:** 鵝黃底、ink-0 字、700 字重、內距 8px 20px。懸停 goose-bright，按下 goose-deep，停用 ink-5 底＋ink-7 字。
 - **Ghost:** 透明底、1px ink-4 框、chalk 字，懸停 ink-3 底。
 - **Icon Button:** 40×40（≤ 360px 時 36×36），ink-7 圖示，懸停 ink-3 底＋chalk，按下 ink-4 底，開啟中（aria-pressed）改鵝黃。重新整理時圖示轉一圈（0.6s）。
@@ -300,19 +291,19 @@ components:
 - **徽章:** 1px ink-4 框、圓角 3px；帶漲跌時去框改淡底。
 
 ### Cards / Containers
-- **Corner Style:** 18px。
-- **Background:** 150° 極淡反光漸層疊在 glass-bg 上，背景模糊 22px。
-- **Shadow Strategy:** 見 Elevation & Depth。
-- **Border:** 1px glass-border。
-- **Internal Padding:** 看板格手機 14px 16px 16px、平板 14px 16px、桌機 16px 18px；大格 16px 到 20px；區塊 16px。
+- **Corner Style:** 0。
+- **Background:** ink-2。
+- **Shadow Strategy:** 無（見 Elevation & Depth）。
+- **Border:** 由格線容器的 1px ink-4 形成。
+- **Internal Padding:** 看板格手機 12px 14px 14px、平板 14px 16px、桌機 16px 18px；大格 16px 到 20px；區塊 14px。
 
 ### Inputs / Fields
-- **Style:** ink-1 底、1px glass-border 框、圓角 10px、高 42px、chalk 字；提示字 ink-5。
+- **Style:** ink-1 底、1px ink-4 框、圓角 6px、高 42px、chalk 字；提示字 ink-5。
 - **Year Select:** ink-2 底、Martian Mono 0.82rem、右側 ink-7 細箭頭，懸停框線變 ink-5。
 - **Focus:** 2px 鵝黃外框。
 
 ### Navigation
-- **市場切換／分頁:** 玻璃膠囊外框（glass-bg、1px glass-border、圓角 10px、內距 3px），選中的那一段是 glass-active 底＋上緣高光＋鵝黃字、圓角 7px；未選中 ink-6 字，懸停 chalk。
+- **市場切換／分頁:** 一組相連的分段按鈕，外框 1px ink-4、圓角 6px，中間 1px 分隔線。未選中 ink-6 字，懸停 chalk，選中 ink-3 底＋鵝黃字。
 - **各年度清單:** 每列以 1px ink-4 分隔，懸停 ink-3 底；選中加 ink-5 內框，年份變鵝黃。
 
 ### 看板翻牌（簽名元件）
@@ -344,13 +335,13 @@ components:
 - **Do** 紅（`--up`）＝賺、綠（`--down`）＝賠，只上在會漲跌的數字。
 - **Do** 用鵝黃表示標籤、選中、焦點、目標進度與警示。
 - **Do** 圖表主色讀 `--series`：台股鵝黃、美股鋼藍。
-- **Do** 新區塊直接套用毛玻璃卡片規則，間距 12px。
+- **Do** 新區塊接進同一個 1px 格線框，內距放在格子裡。
 - **Do** 數字換值時用翻牌，並在減少動態偏好下移除動畫。
 
 ### Don't:
-- **Don't** 在卡片內容上加發光、霓虹邊或彩色漸層；光暈只能在背景層。
-- **Don't** 讓玻璃卡片的半透明壓低文字對比；不支援模糊時要有不透明備援。
+- **Don't** 把看板格或區塊做成分開的圓角卡片，或在格子之間留空隙。
+- **Don't** 加陰影、玻璃模糊或漸層。
 - **Don't** 把紅綠用在標籤、按鈕、裝飾或持股配置色上。
 - **Don't** 對調紅綠，或改用歐美的綠漲紅跌。
-- **Don't** 混用圓角尺寸：卡片 18px、控制項 10px、選中塊 7px、小標 3px、細條 2px。
+- **Don't** 在格子、區塊上用圓角；圓角只給控制項與小標。
 - **Don't** 讓數字用比例字型，造成翻牌時左右抖動。
