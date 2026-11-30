@@ -68,10 +68,7 @@ body {
 .header-content h1 {
     font-size: 1.65rem;
     font-weight: 700;
-    background: linear-gradient(135deg, #fff 0%, #cbd5e1 100%);
-    -webkit-background-clip: text;
-    background-clip: text;
-    color: transparent;
+    color: var(--text-primary);
     letter-spacing: -0.02em;
 }
 
@@ -89,7 +86,8 @@ body {
     background: rgba(255, 255, 255, 0.08);
     border: 1px solid var(--glass-border);
     color: var(--text-primary);
-    padding: 6px 12px;
+    min-height: 38px;
+    padding: 6px 14px;
     border-radius: 10px;
     font-size: 0.85rem;
     font-weight: 500;
@@ -127,7 +125,8 @@ body {
     font-family: var(--font-main);
     font-size: 0.8rem;
     font-weight: 500;
-    padding: 5px 10px;
+    min-height: 32px;
+    padding: 6px 12px;
     border-radius: 7px;
     cursor: pointer;
     transition: all 0.2s ease;
@@ -273,7 +272,6 @@ body.us-dashboard .card-icon {
 .cache-badge {
     font-size: 0.72rem;
     color: var(--text-secondary);
-    opacity: 0.8;
 }
 
 /* 區塊標題 */
@@ -446,7 +444,6 @@ body.us-dashboard .annual-item.active {
 .metric-formula {
     font-size: 0.72rem;
     color: var(--text-secondary);
-    opacity: 0.8;
 }
 
 .roi-badge {
@@ -618,21 +615,7 @@ body.us-dashboard .annual-item.active {
 }
 
 /* 動畫 */
-@keyframes fadeIn {
-    from {
-        opacity: 0;
-        transform: translateY(8px);
-    }
 
-    to {
-        opacity: 1;
-        transform: translateY(0);
-    }
-}
-
-.card {
-    animation: fadeIn 0.45s ease-out forwards;
-}
 
 @keyframes slideOutLeft {
     to {
@@ -802,7 +785,6 @@ body.us-dashboard .annual-item.active {
 .dt-note {
     margin-left: 6px;
     font-size: 0.72rem;
-    opacity: 0.7;
 }
 
 /* 台美合計 */
@@ -859,7 +841,7 @@ body.us-dashboard .annual-item.active {
 .goal-fill {
     height: 100%;
     border-radius: 999px;
-    background: linear-gradient(90deg, #fbbf24, #f87171);
+    background: var(--success);
 }
 
 .goal-text {
@@ -892,4 +874,85 @@ body.us-dashboard .annual-item.active {
 
 .stock-table td.text-right .stock-share-row {
     justify-content: flex-end;
+}
+
+/* 資產配置圓環中央的合計 */
+.allocation-center {
+    position: absolute;
+    inset: 0;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    pointer-events: none;
+    gap: 2px;
+}
+
+.allocation-center-label {
+    font-size: 0.72rem;
+    color: var(--text-secondary);
+}
+
+.allocation-center-value {
+    font-size: 0.95rem;
+    font-weight: 700;
+    font-variant-numeric: tabular-nums;
+}
+
+/* 瀏覽器原生介面跟著配色 */
+::selection {
+    background: rgba(56, 189, 248, 0.35);
+    color: #fff;
+}
+
+body.us-dashboard ::selection {
+    background: rgba(167, 139, 250, 0.4);
+}
+
+html {
+    scrollbar-color: rgba(148, 163, 184, 0.35) transparent;
+    scrollbar-width: thin;
+}
+
+/* 鍵盤操作時看得到焦點 */
+:where(button, select, a, [tabindex]):focus-visible {
+    outline: 2px solid var(--accent-color);
+    outline-offset: 2px;
+}
+
+/* 尊重「減少動態效果」設定 */
+@media (prefers-reduced-motion: reduce) {
+    *,
+    *::before,
+    *::after {
+        animation-duration: 0.01ms !important;
+        animation-iteration-count: 1 !important;
+        transition-duration: 0.01ms !important;
+        scroll-behavior: auto !important;
+    }
+}
+
+/* 手機與平板：兩欄攤平成一欄，今年趨勢排在歷年趨勢前面 */
+@media (max-width: 1023px) {
+    .dashboard {
+        display: flex;
+        flex-direction: column;
+    }
+
+    .dashboard-left,
+    .dashboard-right {
+        display: contents;
+    }
+
+    #assetChartCard {
+        order: 1;
+    }
+
+    #longTermCard {
+        order: 2;
+    }
+
+    .dashboard-right > :not(#assetChartCard) {
+        order: 3;
+    }
 }

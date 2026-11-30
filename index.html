@@ -144,22 +144,21 @@
                         <!-- JS 動態生成各年度卡片 -->
                     </div>
                 </section>
-            </div>
-
-            <div class="dashboard-right">
-                <!-- 資產趨勢圖 -->
-                <section class="card chart-card glass-panel">
-                    <h3 id="assetChartTitle">資產趨勢 (TWD)</h3>
-                    <div class="chart-container">
-                        <canvas id="assetChart"></canvas>
-                    </div>
-                </section>
-
                 <!-- 歷年資產趨勢 -->
                 <section class="card chart-card glass-panel" id="longTermCard" hidden>
                     <h3 id="longTermTitle">歷年資產趨勢</h3>
                     <div class="chart-container">
                         <canvas id="longTermChart"></canvas>
+                    </div>
+                </section>
+            </div>
+
+            <div class="dashboard-right">
+                <!-- 資產趨勢圖 -->
+                <section class="card chart-card glass-panel" id="assetChartCard">
+                    <h3 id="assetChartTitle">資產趨勢 (TWD)</h3>
+                    <div class="chart-container">
+                        <canvas id="assetChart"></canvas>
                     </div>
                 </section>
 
@@ -182,6 +181,10 @@
                     </div>
                     <div class="allocation-container" id="allocationWrap" hidden>
                         <canvas id="allocationChart" aria-label="資產配置"></canvas>
+                        <div class="allocation-center" aria-hidden="true">
+                            <span class="allocation-center-label">即時市值</span>
+                            <span class="allocation-center-value" id="allocationTotal">--</span>
+                        </div>
                     </div>
                     <div class="table-container">
                         <table class="stock-table">

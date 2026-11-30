@@ -22,6 +22,11 @@ if (window.Chart && window.ChartDataLabels) {
     Chart.register(ChartDataLabels);
 }
 
+// 系統設定「減少動態效果」時，圖表不播放進場動畫
+if (window.Chart && window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
+    Chart.defaults.animation = false;
+}
+
 // 全域狀態
 const state = {
     market: 'tw', // 'tw' | 'us'
@@ -1402,6 +1407,8 @@ function renderHoldings(stocks, isUSPage, formatter) {
     const priced = items.filter((h) => valueOf(h));
     if (!wrap || !canvas || priced.length === 0) return;
     wrap.hidden = false;
+    const centerTotal = document.getElementById('allocationTotal');
+    if (centerTotal) centerTotal.textContent = formatter(total);
     if (allocationChart) allocationChart.destroy();
     allocationChart = new Chart(canvas, {
         type: 'doughnut',
