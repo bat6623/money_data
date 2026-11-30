@@ -38,7 +38,20 @@
 
     --gutter: 16px;
     --gap: 12px;
-    --radius: 6px;
+    --radius: 10px;        /* 控制項 */
+    --radius-pill: 7px;    /* 分段按鈕內的選中塊 */
+    --radius-card: 18px;   /* 玻璃卡片 */
+    --space: 12px;         /* 卡片之間 */
+
+    /* 深色毛玻璃 */
+    --glass-bg: rgba(255, 255, 255, 0.045);
+    --glass-sheen: linear-gradient(150deg, rgba(255, 255, 255, 0.07) 0%, rgba(255, 255, 255, 0.015) 45%, rgba(255, 255, 255, 0) 100%);
+    --glass-bg-strong: rgba(255, 255, 255, 0.07);
+    --glass-border: rgba(255, 255, 255, 0.09);
+    --glass-highlight: rgba(255, 255, 255, 0.07);
+    --glass-active: rgba(255, 255, 255, 0.1);  /* 分段按鈕選中 */
+    --glass-blur: 22px;
+    --glass-shadow: 0 10px 30px rgba(0, 0, 0, 0.28);
 }
 
 body.us-dashboard {
@@ -56,6 +69,20 @@ html {
     background: var(--ink-1);
     scrollbar-color: var(--ink-5) transparent;
     scrollbar-width: thin;
+}
+
+/* 玻璃後面要有東西可以透：深色底上幾片很淡的鵝黃與鋼藍光暈，固定不隨捲動 */
+body::before {
+    content: '';
+    position: fixed;
+    inset: 0;
+    z-index: 0;
+    pointer-events: none;
+    background:
+        radial-gradient(45% 34% at 10% 4%, rgba(236, 216, 140, 0.24), transparent 72%),
+        radial-gradient(40% 32% at 94% 20%, rgba(143, 176, 214, 0.22), transparent 72%),
+        radial-gradient(48% 36% at 28% 90%, rgba(143, 176, 214, 0.13), transparent 72%),
+        radial-gradient(34% 26% at 82% 82%, rgba(236, 216, 140, 0.12), transparent 72%);
 }
 
 body {
@@ -83,6 +110,8 @@ body {
 }
 
 .app {
+    position: relative;
+    z-index: 1;
     max-width: 1180px;
     margin: 0 auto;
     padding: max(14px, env(safe-area-inset-top)) var(--gutter) 64px;
@@ -137,7 +166,8 @@ body {
 }
 
 .icon-btn:hover {
-    background: var(--ink-3);
+    background: var(--glass-bg-strong);
+    border-color: var(--glass-border);
     color: var(--chalk);
 }
 
@@ -171,9 +201,9 @@ body {
     -webkit-appearance: none;
     min-height: 36px;
     padding: 6px 30px 6px 12px;
-    border: 1px solid var(--ink-4);
+    border: 1px solid var(--glass-border);
     border-radius: var(--radius);
-    background: var(--ink-2) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='10' height='6' viewBox='0 0 10 6'%3E%3Cpath d='M1 1l4 4 4-4' fill='none' stroke='%23b9b6aa' stroke-width='1.5'/%3E%3C/svg%3E") no-repeat right 11px center;
+    background: var(--glass-bg-strong) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='10' height='6' viewBox='0 0 10 6'%3E%3Cpath d='M1 1l4 4 4-4' fill='none' stroke='%23b9b6aa' stroke-width='1.5'/%3E%3C/svg%3E") no-repeat right 11px center;
     color: var(--chalk);
     font-family: var(--font-num);
     font-size: 0.86rem;
@@ -189,16 +219,22 @@ body {
     color: var(--chalk);
 }
 
-.market-switch {
+.market-switch,
+.tabs {
     display: inline-flex;
-    border: 1px solid var(--ink-4);
+    gap: 2px;
+    padding: 3px;
+    border: 1px solid var(--glass-border);
     border-radius: var(--radius);
-    overflow: hidden;
+    background: var(--glass-bg);
+    -webkit-backdrop-filter: blur(var(--glass-blur));
+    backdrop-filter: blur(var(--glass-blur));
 }
 
 .market-btn {
-    min-height: 34px;
-    padding: 6px 16px;
+    min-height: 30px;
+    padding: 5px 16px;
+    border-radius: var(--radius-pill);
     border: none;
     background: transparent;
     color: var(--ink-6);
@@ -210,17 +246,15 @@ body {
     transition: background 0.15s ease, color 0.15s ease;
 }
 
-.market-btn + .market-btn {
-    border-left: 1px solid var(--ink-4);
-}
 
 .market-btn:hover {
     color: var(--chalk);
 }
 
 .market-btn.active {
-    background: var(--ink-3);
+    background: var(--glass-active);
     color: var(--goose);
+    box-shadow: inset 0 1px 0 var(--glass-highlight);
 }
 
 .cache-badge {
@@ -231,17 +265,36 @@ body {
 
 /* ---------- 看板 ---------- */
 
+/* 玻璃材質：半透明底＋背景模糊＋細亮邊＋上緣高光＋柔和陰影 */
+.glass,
+.cell,
+.panel,
+.warning {
+    background: var(--glass-sheen), var(--glass-bg);
+    -webkit-backdrop-filter: blur(var(--glass-blur)) saturate(140%);
+    backdrop-filter: blur(var(--glass-blur)) saturate(140%);
+    border: 1px solid var(--glass-border);
+    border-radius: var(--radius-card);
+    box-shadow: inset 0 1px 0 var(--glass-highlight), var(--glass-shadow);
+}
+
+/* 不支援背景模糊的瀏覽器改用不透明底，維持文字對比 */
+@supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
+    .cell,
+    .panel,
+    .warning {
+        background: rgba(30, 31, 27, 0.94);
+    }
+}
+
 .board {
     display: grid;
     grid-template-columns: repeat(2, minmax(0, 1fr));
-    gap: 1px;
-    background: var(--ink-4);
-    border: 1px solid var(--ink-4);
+    gap: 10px;
 }
 
 .cell {
-    background: var(--ink-2);
-    padding: 12px 14px 14px;
+    padding: 14px 16px 16px;
     display: flex;
     flex-direction: column;
     gap: 4px;
@@ -465,7 +518,7 @@ body {
     grid-template-columns: repeat(3, minmax(0, 1fr));
     gap: 10px;
     padding-top: 10px;
-    border-top: 1px solid var(--ink-4);
+    border-top: 1px solid var(--glass-border);
 }
 
 .breakdown-row {
@@ -497,10 +550,10 @@ body {
 /* ---------- 疑似填錯 ---------- */
 
 .warning {
-    border: 1px solid var(--goose);
-    border-top: none;
-    background: var(--goose-dim);
-    padding: 12px 14px;
+    margin-top: var(--space);
+    border-color: rgba(236, 216, 140, 0.45);
+    background: rgba(236, 216, 140, 0.09);
+    padding: 12px 16px;
 }
 
 .warning-title {
@@ -527,25 +580,21 @@ body {
 
 /* ---------- 版面欄位與區塊 ---------- */
 
-/* 看板以下的區塊和看板共用同一個格線框，不分開成卡片 */
 .columns {
     display: grid;
-    gap: 1px;
-    background: var(--ink-4);
-    border: 1px solid var(--ink-4);
-    border-top: none;
+    gap: var(--space);
+    margin-top: var(--space);
 }
 
 .column {
     display: flex;
     flex-direction: column;
-    gap: 1px;
+    gap: var(--space);
     min-width: 0;
 }
 
 .panel {
-    background: var(--ink-2);
-    padding: 14px;
+    padding: 16px;
     min-width: 0;
 }
 
@@ -553,9 +602,7 @@ body {
     flex: 1;
 }
 
-.connect-panel {
-    border: 1px solid var(--ink-4);
-}
+
 
 .panel-head {
     display: flex;
@@ -576,7 +623,7 @@ body {
     font-size: 0.74rem;
     color: var(--ink-7);
     padding: 2px 8px;
-    border: 1px solid var(--ink-4);
+    border: 1px solid var(--glass-border);
     border-radius: 3px;
     white-space: nowrap;
 }
@@ -598,16 +645,11 @@ body {
 }
 
 /* 分頁切換 */
-.tabs {
-    display: inline-flex;
-    border: 1px solid var(--ink-4);
-    border-radius: var(--radius);
-    overflow: hidden;
-}
 
 .tab {
     min-height: 30px;
-    padding: 4px 12px;
+    padding: 3px 12px;
+    border-radius: var(--radius-pill);
     border: none;
     background: transparent;
     color: var(--ink-6);
@@ -616,17 +658,15 @@ body {
     cursor: pointer;
 }
 
-.tab + .tab {
-    border-left: 1px solid var(--ink-4);
-}
 
 .tab:hover {
     color: var(--chalk);
 }
 
 .tab.active {
-    background: var(--ink-3);
+    background: var(--glass-active);
     color: var(--goose);
+    box-shadow: inset 0 1px 0 var(--glass-highlight);
 }
 
 /* 圖表 */
@@ -705,12 +745,12 @@ body {
     font-size: 0.72rem;
     font-weight: 500;
     color: var(--ink-6);
-    border-bottom: 1px solid var(--ink-4);
+    border-bottom: 1px solid var(--glass-border);
 }
 
 .stock-table td {
     padding: 10px 2px;
-    border-bottom: 1px solid var(--ink-4);
+    border-bottom: 1px solid var(--glass-border);
     vertical-align: middle;
 }
 
@@ -800,7 +840,7 @@ body {
     width: 100%;
     padding: 10px 8px;
     border: none;
-    border-bottom: 1px solid var(--ink-4);
+    border-bottom: 1px solid var(--glass-border);
     background: transparent;
     color: var(--ink-7);
     font-family: var(--font-ui);
@@ -910,7 +950,7 @@ body {
 .field input {
     min-height: 42px;
     padding: 8px 12px;
-    border: 1px solid var(--ink-4);
+    border: 1px solid var(--glass-border);
     border-radius: var(--radius);
     background: var(--ink-1);
     color: var(--chalk);
@@ -963,7 +1003,7 @@ body {
 .btn-ghost {
     min-height: 40px;
     padding: 8px 16px;
-    border: 1px solid var(--ink-4);
+    border: 1px solid var(--glass-border);
     border-radius: var(--radius);
     background: transparent;
     color: var(--chalk);
