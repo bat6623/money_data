@@ -86,6 +86,26 @@
         <main class="dashboard" id="dashboardMain">
             <!-- 看板：第一個畫面就是全部重點 -->
             <section class="board" aria-label="今年總覽">
+                <div class="cell cell-total">
+                    <div class="total-main">
+                        <div class="cell-label">
+                            <span>目前總資產</span>
+                            <span class="cell-note" id="totalAssetsNote">台股＋美股，以台幣計</span>
+                        </div>
+                        <p class="total-value num neutral" id="totalAssetsValue" data-flip>--</p>
+                    </div>
+                    <div class="total-split">
+                        <div class="split-bar" aria-hidden="true">
+                            <span class="split-tw" id="splitTw"></span>
+                            <span class="split-us" id="splitUs"></span>
+                        </div>
+                        <div class="split-legend">
+                            <span><i class="split-dot split-dot-tw" aria-hidden="true"></i>台股 <span class="num" id="splitTwText">--</span></span>
+                            <span><i class="split-dot split-dot-us" aria-hidden="true"></i>美股 <span class="num" id="splitUsText">--</span></span>
+                        </div>
+                    </div>
+                </div>
+
                 <div class="cell cell-hero">
                     <div class="cell-label">
                         <span id="netProfitTitle">實際總賺賠</span>
@@ -129,7 +149,7 @@
                     <span class="cell-sub">最新月份</span>
                 </div>
                 <div class="cell">
-                    <div class="cell-label">台美合計</div>
+                    <div class="cell-label">台美合計（記帳）</div>
                     <p class="cell-value num neutral" id="combinedTotal" data-flip>--</p>
                     <span class="cell-sub" id="combinedRate">需要即時持股資料</span>
                 </div>

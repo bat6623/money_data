@@ -1087,6 +1087,7 @@ function renderDashboard(data, isUSPage, otherData) {
     setValue('feeValue', formatter(data.fees), 'muted');
 
     renderCombinedTotal(data, otherData, isUSPage);
+    renderTotalAssets();
     renderWarnings(data.anomalies, formatter);
     renderGoal(data.netProfit, formatter, isUSPage);
 
@@ -1111,6 +1112,44 @@ function renderCombinedTotal(data, otherData, isUSPage) {
     const total = tw.lastValidValue + us.lastValidValue * rate;
     setValue('combinedTotal', formatCurrency(total), 'neutral');
     if (rateEl) rateEl.textContent = `台幣計 · 匯率 ${rate.toFixed(2)}`;
+}
+
+/**
+ * 目前總資產：即時持股的台股＋美股市值（台幣計），和選哪個年度、哪個市場無關
+ */
+function renderTotalAssets() {
+    const note = document.getElementById('totalAssetsNote');
+    const twBar = document.getElementById('splitTw');
+    const usBar = document.getElementById('splitUs');
+    const twText = document.getElementById('splitTwText');
+    const usText = document.getElementById('splitUsText');
+    const priced = liveData ? liveData.holdings.filter((h) => h.shares > 0 && h.valueTwd) : [];
+
+    if (priced.length === 0) {
+        setValue('totalAssetsValue', '--', 'muted');
+        if (note) note.textContent = '需要即時持股資料';
+        if (twBar) twBar.style.width = '0';
+        if (usBar) usBar.style.width = '0';
+        if (twText) twText.textContent = '--';
+        if (usText) usText.textContent = '--';
+        return;
+    }
+
+    const twTwd = sum(priced.filter((h) => h.market === 'tw').map((h) => h.valueTwd));
+    const usTwd = sum(priced.filter((h) => h.market === 'us').map((h) => h.valueTwd));
+    const usUsd = sum(priced.filter((h) => h.market === 'us').map((h) => h.valueOrig || 0));
+    const total = twTwd + usTwd;
+    const twPct = total > 0 ? (twTwd / total) * 100 : 0;
+    const usPct = total > 0 ? 100 - twPct : 0;
+
+    setValue('totalAssetsValue', formatCurrency(total), 'neutral');
+    if (note) note.textContent = liveData.rate ? `即時報價 · 匯率 ${liveData.rate.toFixed(2)}` : '即時報價';
+    if (twBar) twBar.style.width = `${twPct}%`;
+    if (usBar) usBar.style.width = `${usPct}%`;
+    if (twText) twText.textContent = `${formatCurrency(twTwd)}（${twPct.toFixed(0)}%）`;
+    // 和台幣並列時要標明幣別
+    const usdText = formatUSD(usUsd);
+    if (usText) usText.textContent = `${usdText.startsWith('US') ? usdText : `US${usdText}`}（${usPct.toFixed(0)}%）`;
 }
 
 function renderWarnings(anomalies, formatter) {
@@ -1211,7 +1250,7 @@ const TOOLTIP_STYLE = {
     backgroundColor: '#0d0e0b',
     borderColor: '#2e2f29',
     borderWidth: 1,
-    titleColor: '#d9a441',
+    titleColor: '#ecd88c',
     bodyColor: '#edebe3',
     footerColor: '#b9b6aa',
     padding: 10,
@@ -1219,7 +1258,7 @@ const TOOLTIP_STYLE = {
 };
 
 function seriesColor(alpha = 1) {
-    const hex = getComputedStyle(document.body).getPropertyValue('--series').trim() || '#d9a441';
+    const hex = getComputedStyle(document.body).getPropertyValue('--series').trim() || '#ecd88c';
     const n = parseInt(hex.slice(1), 16);
     return `rgba(${(n >> 16) & 255}, ${(n >> 8) & 255}, ${n & 255}, ${alpha})`;
 }
@@ -1328,7 +1367,7 @@ function renderChart(labels, data, costData, isUSPage, anomalyMonths = []) {
         backgroundColor: seriesColor(0.1),
         borderWidth: 2,
         pointBackgroundColor: anomalyMonths.map((bad) => (bad ? '#121310' : accent)),
-        pointBorderColor: anomalyMonths.map((bad) => (bad ? '#d9a441' : accent)),
+        pointBorderColor: anomalyMonths.map((bad) => (bad ? '#ecd88c' : accent)),
         pointBorderWidth: anomalyMonths.map((bad) => (bad ? 2.5 : 0)),
         pointRadius: anomalyMonths.map((bad) => (bad ? 6 : 3)),
         fill: true,
@@ -1526,7 +1565,7 @@ function formatUSD(num) {
 }
 
 // 持股配色：避開紅綠（留給漲跌），用看板上沉穩的幾個色
-const PALETTE = ['#d9a441', '#cfcbbe', '#6fa8a0', '#7f9cc4', '#b5785c', '#97a05e', '#9d84ad', '#77756d', '#c2b280', '#5f8f8a'];
+const PALETTE = ['#ecd88c', '#cfcbbe', '#6fa8a0', '#7f9cc4', '#b5785c', '#97a05e', '#9d84ad', '#77756d', '#c2b280', '#5f8f8a'];
 
 function splitStockName(name) {
     const dashIdx = name.lastIndexOf('-');

@@ -4,35 +4,35 @@
   "title": "Design System: 資產統計看板",
   "extensions": {
     "colorMeta": {
-      "amber": {
+      "goose": {
         "role": "primary",
-        "displayName": "看板琥珀",
-        "canonical": "#d9a441",
+        "displayName": "看板鵝黃",
+        "canonical": "#ecd88c",
         "tonalRamp": [
           "#3a2c12",
           "#5c461c",
           "#8a6a2a",
-          "#c8952f",
-          "#d9a441",
-          "#e4b257",
+          "#d6c06f",
+          "#ecd88c",
+          "#f4e4a8",
           "#ecc98a",
           "#f6e6c6"
         ]
       },
-      "amber-dim": {
+      "goose-dim": {
         "role": "primary",
-        "displayName": "琥珀淡底",
-        "canonical": "rgba(217, 164, 65, 0.14)"
+        "displayName": "鵝黃淡底",
+        "canonical": "rgba(236, 216, 140, 0.14)"
       },
-      "amber-bright": {
+      "goose-bright": {
         "role": "primary",
-        "displayName": "琥珀亮（主要按鈕懸停）",
-        "canonical": "#e4b257"
+        "displayName": "鵝黃亮（主要按鈕懸停）",
+        "canonical": "#f4e4a8"
       },
-      "amber-deep": {
+      "goose-deep": {
         "role": "primary",
-        "displayName": "琥珀深（主要按鈕按下）",
-        "canonical": "#c8952f"
+        "displayName": "鵝黃深（主要按鈕按下）",
+        "canonical": "#d6c06f"
       },
       "series-us": {
         "role": "secondary",
@@ -267,7 +267,7 @@
       },
       "label": {
         "displayName": "Label",
-        "purpose": "看板格琥珀標籤。"
+        "purpose": "看板格鵝黃標籤。"
       },
       "caption": {
         "displayName": "Caption",
@@ -339,15 +339,15 @@
       "refersTo": "board-cell",
       "description": "1px 格線看板：大格＋四格，格線是露出的 ink-4 底色。",
       "html": "<div class=\"ds-board\"><div class=\"ds-cell ds-hero\"><div class=\"ds-label\">實際總賺賠</div><div class=\"ds-hero-value ds-num ds-gain\">+0,000,000</div><div class=\"ds-goal\"><span style=\"width:62%\"></span></div></div><div class=\"ds-cell\"><div class=\"ds-label\">總現值</div><div class=\"ds-value ds-num\">0,000,000</div><span class=\"ds-chip ds-up\">▲ 0.0%</span></div><div class=\"ds-cell\"><div class=\"ds-label\">未實現損益</div><div class=\"ds-value ds-num ds-loss\">-000,000</div></div></div>",
-      "css": ".ds-board{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:1px;background:#2e2f29;border:1px solid #2e2f29;font-family:'Noto Sans TC',sans-serif}.ds-cell{background:#191a16;padding:12px 14px 14px;display:flex;flex-direction:column;gap:4px}.ds-hero{grid-column:1/-1;padding:16px;gap:8px}.ds-label{font-size:.76rem;font-weight:500;color:#d9a441;letter-spacing:.04em}.ds-num{font-family:'Martian Mono',ui-monospace,monospace;font-variant-numeric:tabular-nums;letter-spacing:-.02em}.ds-hero-value{font-size:2.6rem;font-weight:500;line-height:1.05;color:#edebe3}.ds-value{font-size:1.2rem;font-weight:500;color:#edebe3}.ds-gain{color:#ef5350}.ds-loss{color:#3dae6f}.ds-goal{height:4px;background:#2e2f29;border-radius:2px;overflow:hidden}.ds-goal span{display:block;height:100%;background:#d9a441}.ds-chip{align-self:flex-start;padding:1px 6px;border-radius:3px;font-family:'Martian Mono',monospace;font-size:.72rem}.ds-up{color:#ef5350;background:rgba(239,83,80,.12)}"
+      "css": ".ds-board{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:1px;background:#2e2f29;border:1px solid #2e2f29;font-family:'Noto Sans TC',sans-serif}.ds-cell{background:#191a16;padding:12px 14px 14px;display:flex;flex-direction:column;gap:4px}.ds-hero{grid-column:1/-1;padding:16px;gap:8px}.ds-label{font-size:.76rem;font-weight:500;color:#ecd88c;letter-spacing:.04em}.ds-num{font-family:'Martian Mono',ui-monospace,monospace;font-variant-numeric:tabular-nums;letter-spacing:-.02em}.ds-hero-value{font-size:2.6rem;font-weight:500;line-height:1.05;color:#edebe3}.ds-value{font-size:1.2rem;font-weight:500;color:#edebe3}.ds-gain{color:#ef5350}.ds-loss{color:#3dae6f}.ds-goal{height:4px;background:#2e2f29;border-radius:2px;overflow:hidden}.ds-goal span{display:block;height:100%;background:#ecd88c}.ds-chip{align-self:flex-start;padding:1px 6px;border-radius:3px;font-family:'Martian Mono',monospace;font-size:.72rem}.ds-up{color:#ef5350;background:rgba(239,83,80,.12)}"
     },
     {
       "name": "Primary Button",
       "kind": "button",
       "refersTo": "button-primary",
-      "description": "琥珀實心按鈕，用於連線、儲存等主要動作。",
+      "description": "鵝黃實心按鈕，用於連線、儲存等主要動作。",
       "html": "<button class=\"ds-btn-primary\">連線</button>",
-      "css": ".ds-btn-primary{min-height:40px;padding:8px 20px;border:none;border-radius:6px;background:#d9a441;color:#0d0e0b;font-family:'Noto Sans TC',sans-serif;font-size:.88rem;font-weight:700;cursor:pointer}.ds-btn-primary:hover{background:#e4b257}.ds-btn-primary:active{background:#c8952f}.ds-btn-primary:disabled{background:#44453d;color:#b9b6aa;cursor:wait}.ds-btn-primary:focus-visible{outline:2px solid #d9a441;outline-offset:2px}"
+      "css": ".ds-btn-primary{min-height:40px;padding:8px 20px;border:none;border-radius:6px;background:#ecd88c;color:#0d0e0b;font-family:'Noto Sans TC',sans-serif;font-size:.88rem;font-weight:700;cursor:pointer}.ds-btn-primary:hover{background:#f4e4a8}.ds-btn-primary:active{background:#d6c06f}.ds-btn-primary:disabled{background:#44453d;color:#b9b6aa;cursor:wait}.ds-btn-primary:focus-visible{outline:2px solid #ecd88c;outline-offset:2px}"
     },
     {
       "name": "Ghost Button",
@@ -355,15 +355,15 @@
       "refersTo": "button-ghost",
       "description": "次要動作，1px 格線框。",
       "html": "<button class=\"ds-btn-ghost\">取消</button>",
-      "css": ".ds-btn-ghost{min-height:40px;padding:8px 16px;border:1px solid #2e2f29;border-radius:6px;background:transparent;color:#edebe3;font-family:'Noto Sans TC',sans-serif;font-size:.88rem;cursor:pointer;transition:background .15s ease}.ds-btn-ghost:hover{background:#22231e}.ds-btn-ghost:focus-visible{outline:2px solid #d9a441;outline-offset:2px}"
+      "css": ".ds-btn-ghost{min-height:40px;padding:8px 16px;border:1px solid #2e2f29;border-radius:6px;background:transparent;color:#edebe3;font-family:'Noto Sans TC',sans-serif;font-size:.88rem;cursor:pointer;transition:background .15s ease}.ds-btn-ghost:hover{background:#22231e}.ds-btn-ghost:focus-visible{outline:2px solid #ecd88c;outline-offset:2px}"
     },
     {
       "name": "Icon Button",
       "kind": "button",
       "refersTo": "icon-button",
-      "description": "頁首 40px 圖示按鈕，開啟中變琥珀。",
+      "description": "頁首 40px 圖示按鈕，開啟中變鵝黃。",
       "html": "<button class=\"ds-icon-btn\" aria-pressed=\"true\" aria-label=\"隱藏金額\"><svg width=\"18\" height=\"18\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\"><path d=\"M1 12s4-8 11-8 11 8 11 8-4 8-11 8S1 12 1 12z\"/><circle cx=\"12\" cy=\"12\" r=\"3\"/></svg></button>",
-      "css": ".ds-icon-btn{width:40px;height:40px;display:inline-flex;align-items:center;justify-content:center;border:1px solid transparent;border-radius:6px;background:transparent;color:#b9b6aa;cursor:pointer;transition:background .15s ease,color .15s ease}.ds-icon-btn:hover{background:#22231e;color:#edebe3}.ds-icon-btn:active{background:#2e2f29}.ds-icon-btn[aria-pressed=true]{color:#d9a441}.ds-icon-btn:focus-visible{outline:2px solid #d9a441;outline-offset:2px}"
+      "css": ".ds-icon-btn{width:40px;height:40px;display:inline-flex;align-items:center;justify-content:center;border:1px solid transparent;border-radius:6px;background:transparent;color:#b9b6aa;cursor:pointer;transition:background .15s ease,color .15s ease}.ds-icon-btn:hover{background:#22231e;color:#edebe3}.ds-icon-btn:active{background:#2e2f29}.ds-icon-btn[aria-pressed=true]{color:#ecd88c}.ds-icon-btn:focus-visible{outline:2px solid #ecd88c;outline-offset:2px}"
     },
     {
       "name": "Market Switch",
@@ -371,7 +371,7 @@
       "refersTo": "segment",
       "description": "台股／美股與分頁共用的相連分段按鈕。",
       "html": "<div class=\"ds-seg\"><button class=\"ds-seg-btn ds-active\">台股</button><button class=\"ds-seg-btn\">美股</button></div>",
-      "css": ".ds-seg{display:inline-flex;border:1px solid #2e2f29;border-radius:6px;overflow:hidden}.ds-seg-btn{min-height:34px;padding:6px 16px;border:none;background:transparent;color:#8f8d83;font-family:'Noto Sans TC',sans-serif;font-size:.85rem;font-weight:500;cursor:pointer;transition:background .15s ease,color .15s ease}.ds-seg-btn+.ds-seg-btn{border-left:1px solid #2e2f29}.ds-seg-btn:hover{color:#edebe3}.ds-seg-btn.ds-active{background:#22231e;color:#d9a441}.ds-seg-btn:focus-visible{outline:2px solid #d9a441;outline-offset:2px}"
+      "css": ".ds-seg{display:inline-flex;border:1px solid #2e2f29;border-radius:6px;overflow:hidden}.ds-seg-btn{min-height:34px;padding:6px 16px;border:none;background:transparent;color:#8f8d83;font-family:'Noto Sans TC',sans-serif;font-size:.85rem;font-weight:500;cursor:pointer;transition:background .15s ease,color .15s ease}.ds-seg-btn+.ds-seg-btn{border-left:1px solid #2e2f29}.ds-seg-btn:hover{color:#edebe3}.ds-seg-btn.ds-active{background:#22231e;color:#ecd88c}.ds-seg-btn:focus-visible{outline:2px solid #ecd88c;outline-offset:2px}"
     },
     {
       "name": "Text Field",
@@ -379,7 +379,7 @@
       "refersTo": "input",
       "description": "私人連線表單的輸入框。",
       "html": "<label class=\"ds-field\">連線網址<input placeholder=\"https://…\"></label>",
-      "css": ".ds-field{display:flex;flex-direction:column;gap:6px;font-family:'Noto Sans TC',sans-serif;font-size:.78rem;color:#8f8d83}.ds-field input{min-height:42px;padding:8px 12px;border:1px solid #2e2f29;border-radius:6px;background:#121310;color:#edebe3;font:inherit;font-size:.9rem}.ds-field input::placeholder{color:#44453d}.ds-field input:focus-visible{outline:2px solid #d9a441;outline-offset:2px}"
+      "css": ".ds-field{display:flex;flex-direction:column;gap:6px;font-family:'Noto Sans TC',sans-serif;font-size:.78rem;color:#8f8d83}.ds-field input{min-height:42px;padding:8px 12px;border:1px solid #2e2f29;border-radius:6px;background:#121310;color:#edebe3;font:inherit;font-size:.9rem}.ds-field input::placeholder{color:#44453d}.ds-field input:focus-visible{outline:2px solid #ecd88c;outline-offset:2px}"
     },
     {
       "name": "Trend Chip",
@@ -395,15 +395,15 @@
       "refersTo": "warning",
       "description": "疑似填錯提示，接在看板下緣。",
       "html": "<div class=\"ds-warn\"><div class=\"ds-warn-title\">疑似填錯</div><ul class=\"ds-warn-list\"><li>某月總現值與前後月落差過大</li></ul></div>",
-      "css": ".ds-warn{border:1px solid #d9a441;border-top:none;background:rgba(217,164,65,.14);padding:12px 14px;font-family:'Noto Sans TC',sans-serif}.ds-warn-title{font-size:.86rem;font-weight:700;color:#d9a441}.ds-warn-list{margin:4px 0 0;padding-left:18px;font-size:.84rem;color:#edebe3}"
+      "css": ".ds-warn{border:1px solid #ecd88c;border-top:none;background:rgba(236,216,140,.14);padding:12px 14px;font-family:'Noto Sans TC',sans-serif}.ds-warn-title{font-size:.86rem;font-weight:700;color:#ecd88c}.ds-warn-list{margin:4px 0 0;padding-left:18px;font-size:.84rem;color:#edebe3}"
     }
   ],
   "narrative": {
     "northStar": "號子行情看板",
-    "overview": "整個畫面是一面台灣券商號子裡的行情看板：暖黑石墨底，1px 格線把版面切成一格一格，數字用粉筆白的等寬看板字，標籤用琥珀色。今年實際賺多少是看板上最大的一格，其他格都為它服務。\n\n使用情境是月底在家記完帳的晚上，打開來核對數字，所以選了暗色底，而且只有暗色一套，沒有亮色模式。密度偏高、資訊直接攤開，不靠裝飾：沒有玻璃、沒有漸層、沒有圓角卡片、沒有陰影。唯一的「表演」是數字換值時逐位翻牌。\n\n拒絕的預設：一張張圓角玻璃卡片平均排列的儀表板。",
+    "overview": "整個畫面是一面台灣券商號子裡的行情看板：暖黑石墨底，1px 格線把版面切成一格一格，數字用粉筆白的等寬看板字，標籤用鵝黃色。今年實際賺多少是看板上最大的一格，其他格都為它服務。\n\n使用情境是月底在家記完帳的晚上，打開來核對數字，所以選了暗色底，而且只有暗色一套，沒有亮色模式。密度偏高、資訊直接攤開，不靠裝飾：沒有玻璃、沒有漸層、沒有圓角卡片、沒有陰影。唯一的「表演」是數字換值時逐位翻牌。\n\n拒絕的預設：一張張圓角玻璃卡片平均排列的儀表板。",
     "keyCharacteristics": [
       "一條固定的暖灰階（ink-0 到 ink-7 加 chalk），沒有臨時灰色。",
-      "琥珀色是看板的標籤與狀態色；紅漲綠跌只出現在會漲跌的數字上。",
+      "鵝黃色是看板的標籤與狀態色；紅漲綠跌只出現在會漲跌的數字上。",
       "所有數字用 Martian Mono 等寬數字，中文介面用 Noto Sans TC。",
       "看板與下方所有區塊共用同一個 1px 格線框，格與格之間沒有空隙、沒有圓角。",
       "簽名動作：數字翻牌，只翻有變的那幾位。"
@@ -421,12 +421,12 @@
       },
       {
         "name": "The Amber Is The Board Rule",
-        "body": "琥珀是看板的聲音：標籤、選中、焦點、目標、警示。一般文字與數字不用琥珀。",
+        "body": "鵝黃是看板的聲音：標籤、選中、焦點、目標、警示。一般文字與數字不用鵝黃。",
         "section": "colors"
       },
       {
         "name": "The No Red-Green In Holdings Rule",
-        "body": "持股配置的色盤（琥珀、石白、灰青、灰藍、赭、橄欖、灰紫…）刻意避開紅與綠，免得被讀成漲跌。",
+        "body": "持股配置的色盤（鵝黃、石白、灰青、灰藍、赭、橄欖、灰紫…）刻意避開紅與綠，免得被讀成漲跌。",
         "section": "colors"
       },
       {
@@ -454,8 +454,8 @@
       "Do 只從 ink-0…ink-7 與 chalk 取灰色。",
       "Do 所有數字用 Martian Mono＋tabular-nums，中文用 Noto Sans TC。",
       "Do 紅（`--up`）＝賺、綠（`--down`）＝賠，只上在會漲跌的數字。",
-      "Do 用琥珀表示標籤、選中、焦點、目標進度與警示。",
-      "Do 圖表主色讀 `--series`：台股琥珀、美股鋼藍。",
+      "Do 用鵝黃表示標籤、選中、焦點、目標進度與警示。",
+      "Do 圖表主色讀 `--series`：台股鵝黃、美股鋼藍。",
       "Do 新區塊接進同一個 1px 格線框，內距放在格子裡。",
       "Do 數字換值時用翻牌，並在減少動態偏好下移除動畫。"
     ],

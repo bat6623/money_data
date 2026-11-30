@@ -1,6 +1,6 @@
 /* =========================================================
    資產看板：號子行情看板的語言
-   暖黑石墨底、1px 格線切出看板格、粉筆白數字、琥珀色標籤。
+   暖黑石墨底、1px 格線切出看板格、粉筆白數字、鵝黃標籤。
    紅漲綠跌只用在有漲跌的數字。
    ========================================================= */
 
@@ -16,11 +16,11 @@
     --ink-7: #b9b6aa;   /* 一般文字 */
     --chalk: #edebe3;   /* 主要數字 */
 
-    /* 看板標籤色 */
-    --amber: #d9a441;
-    --amber-dim: rgba(217, 164, 65, 0.14);
-    --amber-bright: #e4b257; /* 主要按鈕懸停 */
-    --amber-deep: #c8952f;   /* 主要按鈕按下 */
+    /* 看板標籤色：鵝黃 */
+    --goose: #ecd88c;
+    --goose-dim: rgba(236, 216, 140, 0.14);
+    --goose-bright: #f4e4a8; /* 主要按鈕懸停 */
+    --goose-deep: #d6c06f;   /* 主要按鈕按下 */
 
     /* 台股慣例：紅漲綠跌 */
     --up: #ef5350;
@@ -28,8 +28,10 @@
     --down: #3dae6f;
     --down-dim: rgba(61, 174, 111, 0.12);
 
-    /* 圖表主色：台股琥珀、美股鋼藍 */
-    --series: var(--amber);
+    /* 市場色：台股鵝黃、美股鋼藍；圖表一律讀 --series */
+    --series-tw: var(--goose);
+    --series-us: #8fb0d6;
+    --series: var(--series-tw);
 
     --font-ui: 'Noto Sans TC', 'PingFang TC', 'Microsoft JhengHei', sans-serif;
     --font-num: 'Martian Mono', 'SFMono-Regular', ui-monospace, monospace;
@@ -40,7 +42,7 @@
 }
 
 body.us-dashboard {
-    --series: #8fb0d6;
+    --series: var(--series-us);
 }
 
 * {
@@ -66,7 +68,7 @@ body {
 }
 
 ::selection {
-    background: var(--amber);
+    background: var(--goose);
     color: var(--ink-0);
 }
 
@@ -144,7 +146,7 @@ body {
 }
 
 .icon-btn[aria-pressed="true"] {
-    color: var(--amber);
+    color: var(--goose);
 }
 
 .icon-btn.spinning i {
@@ -218,7 +220,7 @@ body {
 
 .market-btn.active {
     background: var(--ink-3);
-    color: var(--amber);
+    color: var(--goose);
 }
 
 .cache-badge {
@@ -246,6 +248,84 @@ body {
     min-width: 0;
 }
 
+/* 目前總資產：看板最上面一整列 */
+.cell-total {
+    grid-column: 1 / -1;
+    padding: 14px 16px;
+    gap: 10px;
+}
+
+.total-main {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+}
+
+.total-value {
+    font-size: 1.75rem;
+    font-weight: 500;
+    line-height: 1.1;
+    color: var(--chalk);
+    white-space: nowrap;
+}
+
+.total-split {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+}
+
+.split-bar {
+    display: flex;
+    gap: 2px;
+    height: 6px;
+    background: var(--ink-4);
+    overflow: hidden;
+}
+
+.split-bar span {
+    display: block;
+    height: 100%;
+    width: 0;
+    transition: width 0.5s cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+.split-tw {
+    background: var(--series-tw);
+}
+
+.split-us {
+    background: var(--series-us);
+}
+
+.split-legend {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 4px 16px;
+    font-size: 0.72rem;
+    color: var(--ink-6);
+}
+
+.split-legend .num {
+    color: var(--ink-7);
+}
+
+.split-dot {
+    display: inline-block;
+    width: 8px;
+    height: 8px;
+    margin-right: 5px;
+    vertical-align: 0;
+}
+
+.split-dot-tw {
+    background: var(--series-tw);
+}
+
+.split-dot-us {
+    background: var(--series-us);
+}
+
 .cell-hero {
     grid-column: 1 / -1;
     padding: 16px 16px 14px;
@@ -259,7 +339,7 @@ body {
     gap: 8px;
     font-size: 0.76rem;
     font-weight: 500;
-    color: var(--amber);
+    color: var(--goose);
     letter-spacing: 0.04em;
 }
 
@@ -369,7 +449,7 @@ body {
 
 .goal-fill {
     height: 100%;
-    background: var(--amber);
+    background: var(--goose);
     transition: width 0.5s cubic-bezier(0.16, 1, 0.3, 1);
 }
 
@@ -417,9 +497,9 @@ body {
 /* ---------- 疑似填錯 ---------- */
 
 .warning {
-    border: 1px solid var(--amber);
+    border: 1px solid var(--goose);
     border-top: none;
-    background: var(--amber-dim);
+    background: var(--goose-dim);
     padding: 12px 14px;
 }
 
@@ -429,7 +509,7 @@ body {
     gap: 6px;
     font-size: 0.86rem;
     font-weight: 700;
-    color: var(--amber);
+    color: var(--goose);
 }
 
 .warning-list {
@@ -546,7 +626,7 @@ body {
 
 .tab.active {
     background: var(--ink-3);
-    color: var(--amber);
+    color: var(--goose);
 }
 
 /* 圖表 */
@@ -768,7 +848,7 @@ body {
 }
 
 .annual-row.active .annual-year {
-    color: var(--amber);
+    color: var(--goose);
 }
 
 .annual-detail {
@@ -806,7 +886,7 @@ body {
 }
 
 .connect-status.is-on {
-    color: var(--amber);
+    color: var(--goose);
 }
 
 .connect-status.is-error {
@@ -860,18 +940,18 @@ body {
     padding: 8px 20px;
     border: none;
     border-radius: var(--radius);
-    background: var(--amber);
+    background: var(--goose);
     color: var(--ink-0);
     font-size: 0.88rem;
     font-weight: 700;
 }
 
 .btn-primary:hover {
-    background: var(--amber-bright);
+    background: var(--goose-bright);
 }
 
 .btn-primary:active {
-    background: var(--amber-deep);
+    background: var(--goose-deep);
 }
 
 .btn-primary:disabled {
@@ -909,7 +989,7 @@ body {
 /* ---------- 焦點與動態偏好 ---------- */
 
 :where(button, select, a, input, [tabindex]):focus-visible {
-    outline: 2px solid var(--amber);
+    outline: 2px solid var(--goose);
     outline-offset: 2px;
 }
 
@@ -1024,9 +1104,24 @@ body {
         grid-template-rows: repeat(2, auto);
     }
 
+    .cell-total {
+        flex-direction: row;
+        align-items: center;
+        gap: 40px;
+        padding: 16px 20px;
+    }
+
+    .total-main {
+        flex-shrink: 0;
+    }
+
+    .total-split {
+        flex: 1;
+    }
+
     .cell-hero {
         grid-column: 1;
-        grid-row: 1 / span 2;
+        grid-row: 2 / span 2;
         padding: 20px;
         justify-content: space-between;
     }
