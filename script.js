@@ -677,7 +677,8 @@ function parseSheetForMarket(rows, isUSPage) {
         dividends,
         fees,
         totalCost,
-        netProfit: realized + dividends - fees,
+        // 已實現金額依對帳單淨收付填寫，已含手續費與稅，不再重複扣除
+        netProfit: realized + dividends,
         dividendLabels: MONTHS,
         stockDividends,
         stocks
@@ -731,13 +732,13 @@ function renderDashboard(data, isUSPage) {
         roiEl.className = `roi-badge ${toneOf(roi)}`;
     }
 
-    // 當年度實際總賺賠 = 已實現 + 股息 − 交易成本
+    // 當年度實際總賺賠 = 已實現 + 股息（交易成本已含在已實現內，僅顯示）
     const netTitle = document.getElementById('netProfitTitle');
     if (netTitle) netTitle.textContent = `${state.year} 實際總賺賠`;
     setValue('netProfitValue', formatter(data.netProfit), toneOf(data.netProfit));
     setValue('realizedValue', formatter(data.realized), toneOf(data.realized));
     setValue('dividendValue', formatter(data.dividends), toneOf(data.dividends));
-    setValue('feeValue', data.fees > 0 ? `−${formatter(data.fees)}` : formatter(0), 'muted');
+    setValue('feeValue', formatter(data.fees), 'muted');
 
     renderChart(data.labels, data.dataPoints, data.costPoints, isUSPage);
     renderDividendChart(data.dividendLabels, data.stockDividends, formatter, isUSPage);
