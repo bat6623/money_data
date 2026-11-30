@@ -15,8 +15,8 @@
     <!-- Remix Icon -->
     <link href="https://cdn.jsdelivr.net/npm/remixicon@3.5.0/fonts/remixicon.css" rel="stylesheet">
     <!-- Chart.js -->
-    <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
-    <script src="https://cdn.jsdelivr.net/npm/chartjs-plugin-datalabels@2.0.0"></script>
+    <script src="https://cdn.jsdelivr.net/npm/chart.js@4.6.2/dist/chart.umd.min.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/chartjs-plugin-datalabels@2.0.0/dist/chartjs-plugin-datalabels.min.js"></script>
     <!-- PapaParse -->
     <script src="https://cdnjs.cloudflare.com/ajax/libs/PapaParse/5.4.1/papaparse.min.js"></script>
 
@@ -77,75 +77,58 @@
                     </div>
                 </section>
 
+                <!-- 持股現況 -->
+                <section class="metrics-section">
+                    <h3 class="section-title" id="holdingStatusTitle">持股現況</h3>
+                    <div class="metrics-grid">
+                        <div class="metric-card glass-panel">
+                            <h3>總投入成本</h3>
+                            <p class="metric-value neutral" id="totalCostValue">--</p>
+                        </div>
+                        <div class="metric-card glass-panel">
+                            <div class="metric-header">
+                                <h3>未實現損益</h3>
+                                <span class="roi-badge" id="unrealizedRoi">--%</span>
+                            </div>
+                            <p class="metric-value neutral" id="unrealizedValue">--</p>
+                        </div>
+                    </div>
+                </section>
+
+                <!-- 當年度實際總賺賠（含明細） -->
+                <section class="card glass-panel highlight net-card">
+                    <div class="metric-header">
+                        <h3 id="netProfitTitle">實際總賺賠</h3>
+                        <span class="metric-formula">已實現 + 股息 − 交易成本</span>
+                    </div>
+                    <p class="net-value neutral" id="netProfitValue">--</p>
+                    <dl class="breakdown">
+                        <div class="breakdown-row">
+                            <dt>已實現損益</dt>
+                            <dd class="neutral" id="realizedValue">--</dd>
+                        </div>
+                        <div class="breakdown-row">
+                            <dt>股息</dt>
+                            <dd class="neutral" id="dividendValue">--</dd>
+                        </div>
+                        <div class="breakdown-row">
+                            <dt>交易成本</dt>
+                            <dd class="neutral" id="feeValue">--</dd>
+                        </div>
+                    </dl>
+                </section>
+
                 <!-- 歷年已實現報酬總覽 -->
                 <section class="card glass-panel annual-section">
                     <div class="section-header-row">
-                        <h3 class="section-title accent">各年度目前已實現報酬</h3>
+                        <h3 class="section-title accent">各年度實際總賺賠</h3>
                         <span class="total-badge" id="allYearsRealizedTotal">累計 --</span>
                     </div>
-                    <p class="section-hint">已實現損益 + 股息 - 交易成本（點擊年度可切換明細）</p>
+                    <p class="section-hint">點擊年度可切換明細</p>
                     <div class="annual-grid" id="annualRealizedGrid">
                         <!-- JS 動態生成各年度卡片 -->
                     </div>
                 </section>
-
-                <!-- 詳細數據分區 -->
-                <div class="metrics-container">
-                    <!-- 核心獲利 -->
-                    <section>
-                        <h3 class="section-title accent" id="coreProfitTitle">當年度核心獲利指標</h3>
-                        <div class="metrics-grid single-col">
-                            <div class="metric-card glass-panel highlight">
-                                <div class="metric-header">
-                                    <h3>實際總賺賠</h3>
-                                    <span class="metric-formula">已實現 + 配息 - 手續費</span>
-                                </div>
-                                <p class="metric-value gain" id="netProfitValue">--</p>
-                            </div>
-                        </div>
-                    </section>
-
-                    <!-- 持股現況 -->
-                    <section>
-                        <h3 class="section-title" id="holdingStatusTitle">持股現況</h3>
-                        <div class="metrics-grid">
-                            <div class="metric-card glass-panel">
-                                <h3>總投入成本</h3>
-                                <p class="metric-value neutral" id="totalCostValue">--</p>
-                            </div>
-                            <div class="metric-card glass-panel">
-                                <div class="metric-header">
-                                    <h3>未實現損益</h3>
-                                    <span class="roi-badge" id="unrealizedRoi">--%</span>
-                                </div>
-                                <p class="metric-value gain" id="unrealizedValue">--</p>
-                            </div>
-                        </div>
-                    </section>
-
-                    <!-- 已實現與配息 -->
-                    <section>
-                        <h3 class="section-title" id="realizedSectionTitle">已實現與配息</h3>
-                        <div class="metrics-grid">
-                            <div class="metric-card glass-panel">
-                                <h3>已實現損益</h3>
-                                <p class="metric-value gain" id="realizedValue">--</p>
-                            </div>
-                            <div class="metric-card glass-panel">
-                                <h3>年度總配息</h3>
-                                <p class="metric-value gain" id="dividendValue">--</p>
-                            </div>
-                            <div class="metric-card glass-panel">
-                                <h3>交易成本</h3>
-                                <p class="metric-value loss" id="feeValue">--</p>
-                            </div>
-                            <div class="metric-card glass-panel">
-                                <h3>已實現總損益</h3>
-                                <p class="metric-value gain" id="totalProfitValue">--</p>
-                            </div>
-                        </div>
-                    </section>
-                </div>
             </div>
 
             <div class="dashboard-right">
@@ -159,7 +142,10 @@
 
                 <!-- 股息月曆 -->
                 <section class="card chart-card glass-panel">
-                    <h3>股息月曆</h3>
+                    <div class="section-header-row chart-header">
+                        <h3>股息月曆</h3>
+                        <span class="stock-count-badge" id="dividendTotalBadge">--</span>
+                    </div>
                     <div class="chart-container dividend-chart-container">
                         <canvas id="dividendChart"></canvas>
                     </div>

@@ -42,7 +42,7 @@ body {
 }
 
 /* 桌面版雙欄響應式佈局 */
-@media (min-width: 960px) {
+@media (min-width: 1024px) {
     .app-container {
         max-width: 1120px;
         padding: 28px 24px 80px;
@@ -513,7 +513,15 @@ body.us-dashboard .annual-item.active {
 }
 
 .dividend-chart-container {
-    height: 290px;
+    height: 220px;
+}
+
+.chart-header {
+    margin-bottom: 14px;
+}
+
+.chart-card .chart-header h3 {
+    margin-bottom: 0;
 }
 
 /* 持股表格 */
@@ -678,4 +686,115 @@ body.us-dashboard .annual-item.active {
 
 .anim-slide-in-left {
     animation: slideInFromLeft 0.22s ease-out forwards;
+}
+
+/* 比較基準文字（例：較上月） */
+.trend-ref {
+    opacity: 0.75;
+    margin-right: 2px;
+}
+
+/* 持股現況區塊 */
+.metrics-section {
+    margin-bottom: 20px;
+}
+
+/* 通用賺賠色（台股慣例：紅賺綠賠） */
+.gain {
+    color: var(--success);
+}
+
+.loss {
+    color: var(--danger);
+}
+
+.neutral {
+    color: var(--text-primary);
+}
+
+.muted {
+    color: var(--text-secondary);
+}
+
+.metric-value.muted {
+    color: var(--text-secondary);
+}
+
+/* 當年度實際總賺賠卡片 */
+.net-card .metric-header h3 {
+    font-size: 0.85rem;
+    color: var(--text-secondary);
+    font-weight: 500;
+}
+
+.net-value {
+    font-size: 1.65rem;
+    font-weight: 700;
+    letter-spacing: 0.3px;
+    font-variant-numeric: tabular-nums;
+    margin: 6px 0 14px;
+}
+
+.breakdown {
+    border-top: 1px solid var(--glass-border);
+    padding-top: 10px;
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+}
+
+.breakdown-row {
+    display: flex;
+    justify-content: space-between;
+    align-items: baseline;
+    font-size: 0.88rem;
+}
+
+.breakdown-row dt {
+    color: var(--text-secondary);
+}
+
+.breakdown-row dd {
+    font-weight: 600;
+    font-variant-numeric: tabular-nums;
+}
+
+/* 手機：年度卡片改為橫向滑動，不佔整個畫面 */
+@media (max-width: 767px) {
+    .annual-grid {
+        display: flex;
+        overflow-x: auto;
+        scroll-snap-type: x mandatory;
+        gap: 10px;
+        margin: 0 -20px;
+        padding: 0 20px 4px;
+        scrollbar-width: none;
+    }
+
+    .annual-grid::-webkit-scrollbar {
+        display: none;
+    }
+
+    .annual-item {
+        flex: 0 0 72%;
+        scroll-snap-align: start;
+    }
+}
+
+/* 股息圖無資料 */
+.dividend-chart-container.is-empty {
+    height: 96px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+}
+
+.dividend-chart-container.is-empty canvas {
+    display: none;
+}
+
+.dividend-chart-container.is-empty::after {
+    content: '今年尚無配息';
+    color: var(--text-secondary);
+    font-size: 0.88rem;
 }

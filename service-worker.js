@@ -1,4 +1,4 @@
-const CACHE_NAME = 'asset-stats-v4';
+const CACHE_NAME = 'asset-stats-v5';
 const ASSETS_TO_CACHE = [
     './',
     './index.html',
@@ -8,8 +8,8 @@ const ASSETS_TO_CACHE = [
     './icon.svg',
     './manifest.json',
     'https://cdn.jsdelivr.net/npm/remixicon@3.5.0/fonts/remixicon.css',
-    'https://cdn.jsdelivr.net/npm/chart.js',
-    'https://cdn.jsdelivr.net/npm/chartjs-plugin-datalabels@2.0.0',
+    'https://cdn.jsdelivr.net/npm/chart.js@4.6.2/dist/chart.umd.min.js',
+    'https://cdn.jsdelivr.net/npm/chartjs-plugin-datalabels@2.0.0/dist/chartjs-plugin-datalabels.min.js',
     'https://cdnjs.cloudflare.com/ajax/libs/PapaParse/5.4.1/papaparse.min.js'
 ];
 
